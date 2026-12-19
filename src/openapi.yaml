@@ -1,0 +1,2370 @@
+openapi: 3.0.3
+info:
+  title: Influenzaa API
+  version: 0.8.0
+  description: |
+    Influenzaa marketplace REST API.
+
+    **Authentication.** Creators and buyers sign in on the website with a one-time code (OTP).
+    Admins sign in on the admin portal with email and password. Both receive a short-lived
+    JWT access token in the response body (send it as `Authorization: Bearer <token>`) and a
+    rotating refresh token in an httpOnly cookie:
+
+    - website: cookie `inf_rt`, path `/api/v1/auth`
+    - admin portal: cookie `inf_admin_rt`, path `/api/v1/admin/auth`
+
+    Browsers must call refresh/logout/verify/login with `credentials: 'include'`.
+    Reusing a refresh token that was already rotated revokes the whole session.
+
+    **Errors** always have the shape `{ "error": { "code", "message", "details"? } }`.
+servers:
+  - url: http://localhost:4000/api/v1
+tags:
+  - name: Health
+  - name: Auth
+    description: Creator and buyer authentication (website)
+  - name: Admin auth
+  - name: Admin users
+  - name: Instagram
+    description: Creator Instagram connection (Instagram API with Instagram Login)
+  - name: Catalog
+    description: Niches, service categories, languages and states
+  - name: Creators
+  - name: Creator services
+    description: A creator's own service menu. Prices are integer paise.
+  - name: Discovery
+    description: Public creator search and profiles for buyers. No sign-in needed.
+  - name: Cart
+    description: A brand's cart. Prices are integer paise and already include the platform fee, which brands never see on its own.
+  - name: Checkout
+    description: >-
+      Razorpay payments. A booking payment (one booking amount per service in the cart) creates the orders;
+      a balance payment (POST /orders/{id}/pay) pays the rest of one order after the creator accepts
+  - name: Orders
+    description: Order flow for brands and creators (accept, drafts, revisions, approval, live post, cancellation)
+  - name: Payments
+    description: Razorpay webhooks
+  - name: Payouts
+    description: A creator's bank details and earnings
+  - name: Notifications
+    description: >-
+      In-app notifications for brands and creators. The same events are also sent by email and SMS when the
+      user has an address and a provider is configured (MESSAGING_PROVIDER)
+  - name: Draft uploads
+    description: >-
+      Creators upload draft files straight to storage (AWS S3, or local disk in development) with short-lived
+      signed URLs, then attach them to a draft
+  - name: Disputes
+    description: The brand or creator raises a problem with an order; the order is paused until an admin resolves it
+  - name: Reviews
+    description: Brands rate creators after an order is completed
+  - name: Receipts
+    description: Payment receipts for brands (not tax invoices; GST is not charged)
+  - name: Campaigns
+    description: >-
+      Brands post a requirement; once an admin approves it, listed creators apply with their own price and a
+      pitch, and the brand hires one or more of them (a booking payment that creates an already accepted order)
+  - name: Admin creators
+  - name: Admin catalog
+  - name: Admin orders
+  - name: Admin settings
+  - name: Admin payouts
+    description: Paying creators for completed orders (transfers are made outside Influenzaa and recorded here)
+  - name: Admin disputes
+  - name: Admin reviews
+  - name: Admin campaigns
+    description: Review brand posts before creators see them, and close posts
+  - name: Contact
+    description: The website's contact page (public)
+  - name: Admin contact messages
+    description: Messages sent from the contact page
+  - name: Admin reports
+    description: Money and order reports in India time, CSV export and receipts
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Get API dependency health
+      responses:
+        '200':
+          description: All required dependencies are connected
+        '503':
+          description: One or more dependencies are unavailable
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Start sign-up and send a registration code
+      description: |
+        Creators and buyers sign up with either a mobile number or an email (exactly one).
+        The account stays `pending` until the code is verified.
+        Retrying an unverified sign-up updates its name/role and sends a new code.
+        Rate limited: 10 requests / 15 min per IP; 60 s between codes; 5 codes / hour per identifier.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, name]
+              properties:
+                role: { type: string, enum: [creator, buyer] }
+                name: { type: string, minLength: 2, maxLength: 80 }
+                phone: { type: string, example: '9876543210', description: '10-digit Indian mobile or E.164' }
+                email: { type: string, format: email }
+      responses:
+        '201':
+          description: Code sent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OtpChallengeResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409':
+          description: '`ACCOUNT_EXISTS` - an active account already uses this phone/email'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429':
+          description: '`OTP_RESEND_TOO_SOON` (details.retryAfterSeconds), `OTP_SEND_LIMIT` or `RATE_LIMITED`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Send a login code
+      description: |
+        Always returns the same response shape. Unknown, suspended and admin accounts receive
+        no code, so the response does not reveal whether an account exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Exactly one of phone or email
+              properties:
+                phone: { type: string }
+                email: { type: string, format: email }
+      responses:
+        '200':
+          description: Code sent if the account exists
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OtpChallengeResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '429':
+          description: '`OTP_RESEND_TOO_SOON`, `OTP_SEND_LIMIT` or `RATE_LIMITED`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /auth/verify-otp:
+    post:
+      tags: [Auth]
+      summary: Verify a code and start a session
+      description: Sets the `inf_rt` refresh cookie. A code is valid for 5 minutes and 5 attempts, and can be used once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, code]
+              properties:
+                phone: { type: string }
+                email: { type: string, format: email }
+                purpose: { type: string, enum: [register, login] }
+                code: { type: string, pattern: '^\d{6}$' }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '400':
+          description: '`VALIDATION_ERROR`, `OTP_INVALID` (details.attemptsRemaining) or `OTP_EXPIRED`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '403':
+          description: '`ACCOUNT_SUSPENDED`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429':
+          description: '`OTP_TOO_MANY_ATTEMPTS` or `RATE_LIMITED`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate the refresh cookie and get a new access token
+      parameters:
+        - { in: cookie, name: inf_rt, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: New access token (and a new refresh cookie)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '401':
+          description: '`REFRESH_MISSING`, `REFRESH_INVALID`, `REFRESH_EXPIRED`, `REFRESH_REVOKED`, `REFRESH_REUSED` or `ACCOUNT_INACTIVE`. The cookie is cleared.'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: End the current session
+      description: Revokes the refresh token family and clears the cookie. No access token needed.
+      responses:
+        '204': { description: Signed out }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the signed-in user
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /admin/auth/login:
+    post:
+      tags: [Admin auth]
+      summary: Admin email + password login
+      description: Sets the `inf_admin_rt` cookie. Rate limited to 10 attempts / 15 min per IP. All attempts are audit-logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '401':
+          description: '`INVALID_CREDENTIALS`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429':
+          description: '`RATE_LIMITED`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /admin/auth/refresh:
+    post:
+      tags: [Admin auth]
+      summary: Rotate the admin refresh cookie
+      parameters:
+        - { in: cookie, name: inf_admin_rt, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: New access token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '401':
+          description: Session invalid, expired, revoked or reused
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /admin/auth/logout:
+    post:
+      tags: [Admin auth]
+      summary: End the admin session
+      responses:
+        '204': { description: Signed out }
+
+  /admin/users:
+    get:
+      tags: [Admin users]
+      summary: List users
+      description: Requires an admin access token issued by `/admin/auth/login`.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: role, schema: { type: string, enum: [creator, buyer, admin] } }
+        - { in: query, name: status, schema: { type: string, enum: [pending, active, suspended] } }
+        - { in: query, name: q, description: Search name, email or phone digits, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Page of users, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: '`FORBIDDEN` - not an admin token'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /instagram/connect:
+    get:
+      tags: [Instagram]
+      summary: Start connecting an Instagram professional account
+      description: |
+        Creator only. Returns Instagram's authorize URL (single-use state, valid 10 minutes) and sets an
+        httpOnly `inf_ig_nonce` cookie scoped to the callback path. Call with `credentials: 'include'`,
+        then send the browser to `authorizeUrl`.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Authorize URL
+          content:
+            application/json:
+              schema: { type: object, properties: { authorizeUrl: { type: string } } }
+        '403': { description: Not a creator }
+
+  /instagram/callback:
+    get:
+      tags: [Instagram]
+      summary: OAuth redirect target (browser only)
+      description: |
+        Validates the state and browser nonce, exchanges the code for a 60-day token (stored encrypted),
+        fetches the profile and recent media, then redirects to
+        `WEBSITE_URL/dashboard/instagram?result=connected` or `?result=error&reason=<reason>`.
+        Reasons: `invalid_state`, `expired_state`, `access_denied`, `not_creator`, `not_professional`,
+        `account_in_use`, `code_exchange_failed`, `instagram_unavailable`.
+      parameters:
+        - { in: query, name: code, schema: { type: string } }
+        - { in: query, name: state, required: true, schema: { type: string } }
+      responses:
+        '302': { description: Redirect to the website }
+
+  /instagram/status:
+    get:
+      tags: [Instagram]
+      summary: Connection, verification and recent data for the signed-in creator
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Status. Tokens are never returned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InstagramStatus' }
+
+  /instagram/sync:
+    post:
+      tags: [Instagram]
+      summary: Refresh Instagram data now
+      description: Queued on BullMQ when Redis is available, otherwise run immediately. Once every 5 minutes.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '202': { description: 'Started (`queued: true`) or completed (`queued: false`)' }
+        '409': { description: '`INSTAGRAM_NOT_CONNECTED`' }
+        '429': { description: '`SYNC_TOO_SOON` (details.retryAfterSeconds)' }
+        '502': { description: '`INSTAGRAM_UNAVAILABLE`' }
+
+  /instagram/disconnect:
+    post:
+      tags: [Instagram]
+      summary: Disconnect Instagram
+      description: Deletes the stored token and copies of recent posts, and unlinks the account.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Disconnected }
+        '409': { description: '`INSTAGRAM_NOT_CONNECTED`' }
+
+  /instagram/meta/deauthorize:
+    post:
+      tags: [Instagram]
+      summary: Meta deauthorize callback
+      description: Called by Meta when a creator removes the app. Verifies `signed_request` with the app secret and flags the connection as revoked.
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, properties: { signed_request: { type: string } } }
+      responses:
+        '200': { description: Acknowledged }
+        '400': { description: '`INVALID_SIGNED_REQUEST`' }
+
+  /instagram/meta/data-deletion:
+    post:
+      tags: [Instagram]
+      summary: Meta data deletion request callback
+      description: Deletes all Instagram data held for the account and returns Meta's required `{ url, confirmation_code }`.
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, properties: { signed_request: { type: string } } }
+      responses:
+        '200':
+          description: Deletion completed
+          content:
+            application/json:
+              schema: { type: object, properties: { url: { type: string }, confirmation_code: { type: string } } }
+        '400': { description: '`INVALID_SIGNED_REQUEST`' }
+
+  /instagram/data-deletion/{code}:
+    get:
+      tags: [Instagram]
+      summary: Data deletion status
+      parameters:
+        - { in: path, name: code, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ confirmationCode, status: completed | no_data, completedAt }`' }
+        '404': { description: Unknown code }
+
+  /catalog:
+    get:
+      tags: [Catalog]
+      summary: Active niches and service categories, plus languages and states
+      responses:
+        '200': { description: '`{ niches, serviceCategories, languages, states }`; categories include `minPricePaise`, `maxPricePaise` and `requiresPosting`' }
+
+  /creators/me:
+    get:
+      tags: [Creators]
+      summary: Own creator profile with completion checklist and public visibility
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/CreatorProfileView' }
+    put:
+      tags: [Creators]
+      summary: Update profile fields (partial)
+      description: >-
+        Unknown fields are rejected. The city is title-cased, duplicate niches and languages are removed.
+        Editing an approved profile keeps it approved and sets `review.changedSinceApproval` for admins.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                bio: { type: string, maxLength: 1000, description: 'At least 50 characters are needed to submit' }
+                nicheIds: { type: array, maxItems: 3, items: { type: string }, description: Active niche ids }
+                city: { type: string, maxLength: 60 }
+                state: { type: string, description: 'One of `states` from GET /catalog' }
+                languages: { type: array, maxItems: 5, items: { type: string }, description: 'From `languages` in GET /catalog' }
+      responses:
+        '200': { $ref: '#/components/responses/CreatorProfileView' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /creators/me/submit:
+    post:
+      tags: [Creators]
+      summary: Submit the profile for admin review
+      description: >-
+        Needs every checklist item: bio (50+ characters), a niche, city and state, a language,
+        an active service and Instagram verification pending or approved.
+        Allowed from draft, changes_requested and rejected.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/CreatorProfileView' }
+        '400': { description: '`PROFILE_INCOMPLETE`; `details` lists the missing checklist items' }
+        '403': { description: '`PROFILE_SUSPENDED`' }
+        '409': { description: '`ALREADY_SUBMITTED` or `ALREADY_APPROVED`' }
+
+  /creators/me/manual-verification:
+    post:
+      tags: [Creators]
+      summary: Ask for manual verification (fallback when Instagram cannot be connected)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [instagramHandle]
+              properties:
+                instagramHandle: { type: string, description: '@handle, handle or instagram.com profile URL' }
+                followersClaimed: { type: integer }
+                note: { type: string, maxLength: 500 }
+      responses:
+        '201': { description: Submitted; verification becomes pending }
+        '409': { description: '`INSTAGRAM_ALREADY_CONNECTED` or `ALREADY_VERIFIED`' }
+
+  /creator-services/mine:
+    get:
+      tags: [Creator services]
+      summary: Own active and paused services (archived ones are hidden)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: '`{ data: CreatorService[], limit }`' }
+
+  /creator-services:
+    post:
+      tags: [Creator services]
+      summary: Add a service
+      description: The price must be inside the platform limits (₹100 to ₹10,00,000) and the category's limits. Up to 20 services.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatorServiceInput' }
+      responses:
+        '201': { description: '`{ service }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: '`SERVICE_LIMIT_REACHED`' }
+
+  /creator-services/{id}:
+    put:
+      tags: [Creator services]
+      summary: Update a service (partial)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatorServiceInput' }
+      responses:
+        '200': { description: '`{ service }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { description: Not found, archived or not yours }
+    delete:
+      tags: [Creator services]
+      summary: Archive a service
+      description: The record is kept for order history and cannot be restored.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Archived }
+        '404': { description: Not found }
+
+  /creator-services/{id}/status:
+    patch:
+      tags: [Creator services]
+      summary: Pause or re-activate a service
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [active, paused] }
+      responses:
+        '200': { description: '`{ service }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /discovery/creators:
+    get:
+      tags: [Discovery]
+      summary: Search listed creators
+      description: >-
+        Public; no sign-in needed. Only listed creators are returned: active account, approved Instagram
+        verification, approved profile and at least one active service. Creators verified through Instagram
+        login also need a working connection (not revoked, expired or disconnected).
+        Prices are listed prices: the creator's price with the platform fee included (the fee is never shown
+        on its own). Category and price filters apply to the same service, price filters use listed prices,
+        and `startingPricePaise` is the lowest listed price among the services that match them. Empty parameters are ignored. Unknown niche or category slugs
+        return no creators. Responses may be cached for 30 seconds.
+      parameters:
+        - { in: query, name: q, description: 'Creator name, Instagram handle, city or niche name', schema: { type: string, maxLength: 60 } }
+        - { in: query, name: niche, description: 'Niche slug from GET /catalog', schema: { type: string }, example: fashion }
+        - { in: query, name: category, description: 'Service category slug from GET /catalog', schema: { type: string }, example: reel }
+        - { in: query, name: city, description: 'Whole city name, any case (see GET /discovery/filters)', schema: { type: string } }
+        - { in: query, name: state, description: 'One of `states` from GET /catalog', schema: { type: string } }
+        - { in: query, name: language, description: 'One of `languages` from GET /catalog', schema: { type: string } }
+        - { in: query, name: minPricePaise, description: 'Lowest listed price (fee included)', schema: { type: integer, minimum: 0 } }
+        - { in: query, name: maxPricePaise, description: 'Highest listed price (fee included)', schema: { type: integer, minimum: 0 } }
+        - { in: query, name: minFollowers, schema: { type: integer, minimum: 0 } }
+        - { in: query, name: maxFollowers, schema: { type: integer, minimum: 0 } }
+        - in: query
+          name: sort
+          description: '`engagement` puts creators without synced engagement (manually verified) last; `rating` puts creators without reviews last'
+          schema: { type: string, enum: [followers, engagement, rating, price_asc, price_desc, newest], default: followers }
+        - { in: query, name: page, schema: { type: integer, default: 1, minimum: 1, maximum: 500 } }
+        - { in: query, name: limit, schema: { type: integer, default: 24, minimum: 1, maximum: 48 } }
+      responses:
+        '200':
+          description: One page of creator cards
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/CreatorCard' } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '429': { description: '`RATE_LIMITED` (600 requests a minute per IP)' }
+
+  /discovery/creators/{id}/reviews:
+    get:
+      tags: [Discovery]
+      summary: A listed creator's reviews
+      description: Public. Visible reviews, newest first, with the rating breakdown. Brands are shown by first name and initial.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 10, maximum: 50 } }
+      responses:
+        '200': { description: '`{ rating: { average?, count }, breakdown: { 5, 4, 3, 2, 1 }, data: [{ id, rating, comment, serviceTitle, brand, createdAt }], pagination }`' }
+        '404': { description: Not found or not listed }
+
+  /discovery/creators/{id}:
+    get:
+      tags: [Discovery]
+      summary: A listed creator's public profile
+      description: >-
+        Public. Returns the profile, Instagram numbers, active services (cheapest first) and up to 9 recent posts
+        (creators connected through Instagram only). Contact details are never included. Responses may be cached
+        for 60 seconds.
+      parameters:
+        - { in: path, name: id, required: true, description: 'Creator id (`id` from the search results)', schema: { type: string } }
+      responses:
+        '200':
+          description: '`{ creator, services, recentMedia }`'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  creator:
+                    type: object
+                    properties:
+                      id: { type: string }
+                      name: { type: string }
+                      bio: { type: string }
+                      city: { type: string }
+                      state: { type: string }
+                      languages: { type: array, items: { type: string } }
+                      niches: { type: array, items: { $ref: '#/components/schemas/NamedRef' } }
+                      joinedAt: { type: string, format: date-time }
+                      rating: { $ref: '#/components/schemas/Rating' }
+                      instagram:
+                        allOf:
+                          - $ref: '#/components/schemas/PublicInstagram'
+                          - type: object
+                            description: The extra fields are present when `source` is `instagram`
+                            properties:
+                              accountType: { type: string, enum: [BUSINESS, MEDIA_CREATOR] }
+                              followsCount: { type: integer }
+                              mediaCount: { type: integer }
+                              avgLikes: { type: integer }
+                              avgComments: { type: integer }
+                              lastSyncedAt: { type: string, format: date-time }
+                  services:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        category: { $ref: '#/components/schemas/NamedRef' }
+                        title: { type: string }
+                        description: { type: string }
+                        pricePaise: { type: integer, description: Listed price with the platform fee included }
+                        deliveryDays: { type: integer }
+                        revisionsIncluded: { type: integer }
+                  recentMedia:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        igMediaId: { type: string }
+                        caption: { type: string, description: First 200 characters }
+                        mediaType: { type: string, enum: [IMAGE, VIDEO, CAROUSEL_ALBUM] }
+                        mediaProductType: { type: string }
+                        permalink: { type: string }
+                        thumbnailUrl: { type: string, description: Instagram CDN URL; expires and is refreshed on sync }
+                        mediaUrl: { type: string }
+                        postedAt: { type: string, format: date-time }
+                        likeCount: { type: integer }
+                        commentsCount: { type: integer }
+        '404': { description: '`NOT_FOUND`: unknown id, or the creator is not listed' }
+
+  /discovery/filters:
+    get:
+      tags: [Discovery]
+      summary: Cities that have listed creators
+      description: >-
+        Public. Up to 200 cities, most creators first. Niches, categories, languages and states come from
+        GET /catalog. Responses may be cached for 5 minutes.
+      responses:
+        '200':
+          description: '`{ cities }`'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cities:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        city: { type: string, example: Mumbai }
+                        state: { type: string, example: Maharashtra }
+                        creators: { type: integer, example: 12 }
+
+  /cart:
+    get:
+      tags: [Cart]
+      summary: The brand's cart with live prices, availability and totals
+      description: >-
+        `totalPaise` covers only items that can be bought. Each item has `available` and, if not,
+        `unavailableReason` (service paused or removed, creator no longer listed). Each item's `pricePaise`
+        is its listed price: the platform fee is included and never returned on its own. `payNowPaise` is the
+        booking amounts charged at checkout (`bookingAmountPaise` per service, or the whole total if less);
+        `payLaterPaise` is paid order by order after each creator accepts.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      responses:
+        '200': { $ref: '#/components/responses/Cart' }
+        '403': { description: 'Only brand (buyer) accounts have a cart' }
+
+  /cart/items:
+    post:
+      tags: [Cart]
+      summary: Add a service to the cart
+      description: Adding a service that is already in the cart does nothing. Up to 10 services.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serviceId]
+              additionalProperties: false
+              properties:
+                serviceId: { type: string, description: 'A service id from GET /discovery/creators/{id}' }
+      responses:
+        '201': { $ref: '#/components/responses/Cart' }
+        '404': { description: '`NOT_FOUND`: unknown or paused service' }
+        '409': { description: '`CREATOR_UNAVAILABLE` (creator not listed) or `CART_FULL`' }
+
+  /cart/items/{serviceId}:
+    delete:
+      tags: [Cart]
+      summary: Remove a service from the cart
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: serviceId, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Cart' }
+
+  /checkout:
+    post:
+      tags: [Checkout]
+      summary: Start paying for the whole cart
+      description: >-
+        Copies every cart item (price, fee, booking amount, delivery time, revisions) into a booking payment and
+        creates a Razorpay order for the booking amounts (`payNowPaise` of the cart), not the full total. Open
+        Razorpay Checkout with `gateway.keyId` and `gateway.orderId`, then send its result to
+        POST /checkout/{id}/verify. The brief is copied to every order. Nothing is charged until the payment is
+        confirmed with Razorpay.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [brief]
+              additionalProperties: false
+              properties:
+                brief:
+                  type: object
+                  required: [requirements]
+                  additionalProperties: false
+                  properties:
+                    requirements: { type: string, minLength: 20, maxLength: 3000, description: 'Product, key message, dos and don''ts' }
+                    links: { type: array, maxItems: 5, items: { type: string, description: 'https only' } }
+      responses:
+        '201':
+          description: '`{ payment: { id, kind: booking, status, amountPaise, ... }, gateway: { provider, keyId, orderId, amountPaise, currency }, prefill: { name, email, contact } }`'
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: '`CART_EMPTY` or `CART_HAS_UNAVAILABLE_ITEMS` (details list the services)' }
+        '429': { description: '`RATE_LIMITED` (30 checkout requests per 15 minutes)' }
+        '502': { description: '`PAYMENT_GATEWAY_UNAVAILABLE`' }
+
+  /checkout/{id}:
+    get:
+      tags: [Checkout]
+      summary: A checkout's status, with its orders once paid
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, description: '`payment.id` from POST /checkout or POST /orders/{id}/pay', schema: { type: string } }
+      responses:
+        '200': { description: '`{ payment: { id, kind: booking | balance, orderId?, status: created | paid | failed, amountPaise, ... }, orders }`' }
+        '404': { description: Not your checkout }
+
+  /checkout/{id}/verify:
+    post:
+      tags: [Checkout]
+      summary: Confirm a payment after Razorpay Checkout succeeds
+      description: >-
+        Works for booking and balance payments. Checks the Razorpay signature, then fetches the payment from
+        Razorpay and checks its order and amount (captures it if it is only authorized). A booking payment then
+        creates one order per service and empties the cart; a balance payment starts the work on its order
+        (status `in_progress`, delivery clock starts). A balance that arrives after its order was cancelled is
+        refunded in full. Safe to call again; the Razorpay webhook does the same if the browser never returns.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [razorpayOrderId, razorpayPaymentId, razorpaySignature]
+              additionalProperties: false
+              properties:
+                razorpayOrderId: { type: string, description: '`razorpay_order_id` from Checkout' }
+                razorpayPaymentId: { type: string, description: '`razorpay_payment_id` from Checkout' }
+                razorpaySignature: { type: string, description: '`razorpay_signature` from Checkout' }
+      responses:
+        '200': { description: '`{ payment, orders }`' }
+        '400': { description: '`PAYMENT_SIGNATURE_INVALID` or `PAYMENT_MISMATCH` (wrong order or amount)' }
+        '402': { description: '`PAYMENT_NOT_COMPLETED`' }
+        '404': { description: Not your checkout }
+        '502': { description: '`PAYMENT_GATEWAY_UNAVAILABLE` (the webhook will finish the job if the customer was charged)' }
+
+  /checkout/{id}/mock-pay:
+    post:
+      tags: [Checkout]
+      summary: Complete a checkout without paying (mock gateway only)
+      description: Development only (`PAYMENT_PROVIDER=mock`). Returns 404 when Razorpay is configured.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ payment, orders }`' }
+        '404': { description: Not the mock gateway, or not your checkout }
+
+  /orders:
+    get:
+      tags: [Orders]
+      summary: The signed-in user's orders
+      description: Brands see the orders they placed; creators see the orders they received. `counts` gives the number in each status.
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - in: query
+          name: status
+          description: 'A status, or a group: `active` (still in progress), `completed`, `cancelled`'
+          schema: { type: string, enum: [active, completed, cancelled, awaiting_acceptance, awaiting_payment, in_progress, draft_submitted, revision_requested, approved] }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data, counts, pagination }`. Brands see `pricePaise` (equal to `totalPaise`: the fee is included and never shown), `totalPaise`, `bookingPaise`, `balancePaise` and `paidPaise`; creators see `earningsPaise` and, once completed, `payoutStatus` (pending | paid).' }
+
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      summary: One order with brief, drafts, timeline and the actions available to you
+      description: >-
+        `actions` lists what the caller can do now (accept, decline, pay_balance, submit_draft, submit_live_link,
+        approve, request_revision, cancel). `late` is true once the creator misses the delivery or posting date.
+        `payBy` is the deadline to pay the balance while the status is `awaiting_payment`. Brands see the refund;
+        creators do not. Contact details are never included.
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Order' }
+        '404': { description: Not an order you take part in }
+
+  /orders/{id}/accept:
+    post:
+      tags: [Orders]
+      summary: Accept an order (within 48 hours of booking)
+      description: >-
+        Moves the order to `awaiting_payment`: the brand has 48 hours (`payBy`) to pay the balance, after which the
+        delivery clock starts. If the booking already covered the total, the order goes straight to `in_progress`.
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Order' }
+        '409': { description: '`INVALID_ORDER_STATE` (already accepted, or the 48 hours have passed)' }
+
+  /orders/{id}/decline:
+    post:
+      tags: [Orders]
+      summary: Decline an order, before or after accepting it
+      description: >-
+        Allowed until the first draft. Before the brand has paid the balance, everything paid (the booking amount)
+        is refunded. After, everything paid is refunded except the platform fee.
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: { type: string, maxLength: 1000 }
+      responses:
+        '200': { $ref: '#/components/responses/Order' }
+        '409': { description: '`INVALID_ORDER_STATE`' }
+
+  /orders/{id}/drafts:
+    post:
+      tags: [Orders]
+      summary: Submit a draft for the brand to review
+      description: >-
+        Uploaded files (`uploadIds` from POST /orders/{id}/uploads, after the upload finished), a link
+        (Google Drive, Dropbox, WeTransfer...), or both. The brand has 72 hours to review it, after which it is
+        approved automatically.
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Send `url`, `uploadIds` or both
+              properties:
+                url: { type: string, description: 'https only' }
+                uploadIds: { type: array, maxItems: 5, items: { type: string } }
+                note: { type: string, maxLength: 1000 }
+      responses:
+        '200': { $ref: '#/components/responses/Order' }
+        '400': { description: '`VALIDATION_ERROR`, `UPLOAD_NOT_FOUND` (unknown or already used), `UPLOAD_INCOMPLETE` (still uploading) or `TOO_MANY_FILES`' }
+        '409': { description: '`INVALID_ORDER_STATE` (balance not paid yet, a draft is already waiting, or a dispute is open)' }
+
+  /orders/{id}/uploads:
+    post:
+      tags: [Draft uploads]
+      summary: Start uploading a draft file
+      description: >-
+        Returns a signed URL valid for an hour. PUT the file's bytes to `target.url` with `target.headers`
+        (the exact Content-Type, and the declared size), then send `upload.id` in POST /orders/{id}/drafts
+        within 24 hours; unused uploads are deleted. MP4, MOV or WebM videos up to 500 MB; JPG, PNG or WebP
+        images up to 25 MB.
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileName, contentType, sizeBytes]
+              additionalProperties: false
+              properties:
+                fileName: { type: string, maxLength: 200 }
+                contentType: { type: string, enum: [video/mp4, video/quicktime, video/webm, image/jpeg, image/png, image/webp] }
+                sizeBytes: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: '`{ upload: { id, fileName, contentType, sizeBytes }, target: { url, method: PUT, headers, expiresAt } }`' }
+        '400': { description: '`UNSUPPORTED_FILE_TYPE`, `FILE_TOO_LARGE` or `VALIDATION_ERROR`' }
+        '404': { description: Not found }
+        '409': { description: '`INVALID_ORDER_STATE` (not working on the order, or a dispute is open)' }
+        '429': { description: '`TOO_MANY_UPLOADS` (20 unfinished uploads on the order) or `RATE_LIMITED`' }
+
+  /orders/{id}/drafts/{draftId}/files/{index}:
+    get:
+      tags: [Draft uploads]
+      summary: A 15-minute link to a draft file
+      description: For the order's brand and creator. Opens in the browser (videos play inline) unless `download=true`.
+      security: [{ bearerAuth: [] }]
+      x-access: Brand or creator of the order
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: path, name: draftId, required: true, schema: { type: string } }
+        - { in: path, name: index, required: true, description: '`index` from `drafts[].files[]`', schema: { type: integer } }
+        - { in: query, name: download, schema: { type: string, enum: ['true', 'false'] } }
+      responses:
+        '200': { description: '`{ url, expiresAt, name, contentType, sizeBytes }`' }
+        '404': { description: Not found }
+
+  /uploads/local/{key}:
+    put:
+      tags: [Draft uploads]
+      summary: "Development storage: receive an upload"
+      description: >-
+        Only with STORAGE_PROVIDER=local. Stands in for an S3 presigned URL: use the URL from POST
+        /orders/{id}/uploads exactly as given. With S3 the browser uploads to S3 instead.
+      parameters:
+        - { in: path, name: key, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Stored }
+        '400': { description: '`CONTENT_TYPE_MISMATCH` or `SIZE_MISMATCH`' }
+        '403': { description: '`LINK_EXPIRED` or `INVALID_SIGNATURE`' }
+        '404': { description: Storage is not local }
+    get:
+      tags: [Draft uploads]
+      summary: "Development storage: serve a file"
+      description: Only with STORAGE_PROVIDER=local. Use the URL from the draft file link exactly as given.
+      parameters:
+        - { in: path, name: key, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The file }
+        '403': { description: '`LINK_EXPIRED` or `INVALID_SIGNATURE`' }
+        '404': { description: Not found }
+
+  /orders/{id}/dispute:
+    get:
+      tags: [Disputes]
+      summary: The order's latest dispute
+      security: [{ bearerAuth: [] }]
+      x-access: Brand or creator of the order
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ dispute: null | { id, status: open | resolved, reason, reasonLabel, openedBy, openedAt, messages: [{ id, by: buyer | creator | admin, mine, text, links, at }], resolution? } }`' }
+        '404': { description: Not found }
+    post:
+      tags: [Disputes]
+      summary: Open a dispute
+      description: >-
+        While work is under way (in progress, draft in review, revision requested, approved), or within 7 days
+        of completion before the creator is paid. The order is paused: no actions, deadlines, auto-approval or
+        payout until an admin resolves it. The other side is notified.
+      security: [{ bearerAuth: [] }]
+      x-access: Brand or creator of the order
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, description]
+              additionalProperties: false
+              properties:
+                reason: { type: string, enum: [not_delivered, poor_quality, not_as_briefed, brand_unresponsive, scope_change, other] }
+                description: { type: string, minLength: 20, maxLength: 2000 }
+                links: { type: array, maxItems: 5, items: { type: string, description: https only } }
+      responses:
+        '201': { description: '`{ dispute, order }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { description: Not found }
+        '409': { description: '`DISPUTE_NOT_ALLOWED` (wrong status, already open, paid out, or past 7 days)' }
+
+  /orders/{id}/dispute/messages:
+    post:
+      tags: [Disputes]
+      summary: Add to the open dispute
+      security: [{ bearerAuth: [] }]
+      x-access: Brand or creator of the order
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              additionalProperties: false
+              properties:
+                text: { type: string, minLength: 2, maxLength: 2000 }
+                links: { type: array, maxItems: 5, items: { type: string } }
+      responses:
+        '201': { description: '`{ dispute }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: '`DISPUTE_NOT_OPEN`' }
+
+  /orders/{id}/review:
+    post:
+      tags: [Reviews]
+      summary: Rate the creator
+      description: Once per completed order, within 30 days of completion. Updates the creator's average rating.
+      security: [{ bearerAuth: [] }]
+      x-access: Brand
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              additionalProperties: false
+              properties:
+                rating: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: string, maxLength: 1000 }
+      responses:
+        '201': { description: '`{ review: { id, rating, comment, hidden, createdAt } }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: '`REVIEW_NOT_ALLOWED` (not completed, already rated, or past 30 days)' }
+
+  /orders/{id}/live:
+    post:
+      tags: [Orders]
+      summary: Share the live Instagram post and complete the order
+      description: After the brand approves the draft. Only for services posted on Instagram (`service.requiresPosting`).
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              additionalProperties: false
+              properties:
+                url: { type: string, description: 'A post on https://www.instagram.com/' }
+      responses:
+        '200': { $ref: '#/components/responses/Order' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: '`INVALID_ORDER_STATE`' }
+
+  /orders/{id}/pay:
+    post:
+      tags: [Orders]
+      summary: Start paying the balance of an accepted order
+      description: >-
+        For orders in `awaiting_payment`, before `payBy`. Creates (or returns the open) Razorpay order for
+        `balancePaise`; open Razorpay Checkout with it, then confirm with POST /checkout/{payment.id}/verify
+        (or /mock-pay with the mock gateway). Unpaid by `payBy`, the order is cancelled and the booking amount kept.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '201':
+          description: '`{ payment: { id, kind: balance, orderId, ... }, gateway: { provider, keyId, orderId, amountPaise, currency }, prefill }`'
+        '404': { description: Not your order }
+        '409': { description: '`INVALID_ORDER_STATE` (no balance due, or the time to pay has passed)' }
+        '429': { description: '`RATE_LIMITED`' }
+        '502': { description: '`PAYMENT_GATEWAY_UNAVAILABLE`' }
+
+  /orders/{id}/approve:
+    post:
+      tags: [Orders]
+      summary: Approve the latest draft
+      description: Services posted on Instagram move to `approved` (the creator has 72 hours to post); others are completed.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Order' }
+        '409': { description: '`INVALID_ORDER_STATE` (no draft waiting)' }
+
+  /orders/{id}/request-revision:
+    post:
+      tags: [Orders]
+      summary: Ask for changes to the latest draft
+      description: Uses one of the service's included revisions. The creator gets at least 72 hours, even past the delivery date.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [feedback]
+              additionalProperties: false
+              properties:
+                feedback: { type: string, minLength: 10, maxLength: 2000 }
+      responses:
+        '200': { $ref: '#/components/responses/Order' }
+        '409': { description: '`NO_REVISIONS_LEFT` or `INVALID_ORDER_STATE`' }
+
+  /orders/{id}/cancel:
+    post:
+      tags: [Orders]
+      summary: Cancel an order (before paying the balance, or once the creator is late)
+      description: >-
+        Before the creator accepts, the booking amount is refunded in full. After the creator accepts and before
+        the balance is paid, the booking amount is kept. Once the creator misses the delivery or posting date,
+        everything paid is refunded except the platform fee. Brands see only the amount: a late order carries
+        `lateCancelRefundPaise`.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: { type: string, maxLength: 1000 }
+      responses:
+        '200': { $ref: '#/components/responses/Order' }
+        '409': { description: '`INVALID_ORDER_STATE` (balance paid and the creator on time, or already finished)' }
+
+  /payments/razorpay/webhook:
+    post:
+      tags: [Payments]
+      summary: Razorpay webhook
+      description: >-
+        Called by Razorpay with an `X-Razorpay-Signature` header (HMAC-SHA256 of the raw body with
+        `RAZORPAY_WEBHOOK_SECRET`). Handles `payment.captured` and `order.paid` (creates the orders, or starts the
+        work for a balance, if the browser did not), `payment.failed`, `refund.processed` and `refund.failed`.
+        Every event is idempotent.
+      x-access: Razorpay (signed webhook)
+      responses:
+        '200': { description: '`{ received: true, result }`' }
+        '400': { description: '`INVALID_SIGNATURE`' }
+
+  /admin/orders:
+    get:
+      tags: [Admin orders]
+      summary: All orders
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: status, description: 'A status, or `active`, `completed`, `cancelled`', schema: { type: string } }
+        - { in: query, name: q, description: 'Order number, or the brand''s or creator''s name, email or phone', schema: { type: string } }
+        - { in: query, name: late, description: 'Only orders past the delivery or posting date', schema: { type: string, enum: ['true'] } }
+        - { in: query, name: refund, description: 'Only refunds in this state', schema: { type: string, enum: [pending, failed] } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data, pagination }`' }
+
+  /admin/orders/{id}:
+    get:
+      tags: [Admin orders]
+      summary: Order detail with contacts, payments and refund details
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ order, contacts: { buyer, creator }, payments: [{ kind: booking | balance, status, gatewayPaymentId, amountPaise, ... }] }`. `order.refund.parts` lists the Razorpay refund taken from each payment.' }
+        '404': { description: Not found }
+
+  /admin/orders/{id}/drafts/{draftId}/files/{index}:
+    get:
+      tags: [Admin orders]
+      summary: A 15-minute link to a draft file
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: path, name: draftId, required: true, schema: { type: string } }
+        - { in: path, name: index, required: true, schema: { type: integer } }
+        - { in: query, name: download, schema: { type: string, enum: ['true', 'false'] } }
+      responses:
+        '200': { description: '`{ url, expiresAt, name, contentType, sizeBytes }`' }
+        '404': { description: Not found }
+
+  /admin/orders/{id}/cancel:
+    post:
+      tags: [Admin orders]
+      summary: Cancel an order and choose the refund
+      description: >-
+        `policy`: before the balance is paid, refunds everything paid; after, everything except the platform fee.
+        `full` refunds everything paid; `none` refunds nothing. Refunds come from the balance payment first, then
+        from the booking payment.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              additionalProperties: false
+              properties:
+                note: { type: string, minLength: 5, maxLength: 1000 }
+                refund: { type: string, enum: [policy, full, none], default: policy }
+      responses:
+        '200': { description: '`{ order }`' }
+        '409': { description: '`INVALID_ORDER_STATE` (completed or already cancelled)' }
+
+  /admin/orders/{id}/retry-refund:
+    post:
+      tags: [Admin orders]
+      summary: Retry refund parts that failed or never started
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ order }`' }
+        '409': { description: '`REFUND_NOT_RETRYABLE`' }
+
+  /admin/settings:
+    get:
+      tags: [Admin settings]
+      summary: Platform settings (platform fee, booking amount, receipt details)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: '`{ settings: { platformFeeBps, bookingAmountPaise, business: { legalName, address?, email?, gstin? }, updatedAt } }`' }
+    patch:
+      tags: [Admin settings]
+      summary: Change the platform fee, booking amount or receipt details
+      description: >-
+        The fee and booking amount apply to new carts and checkouts; existing orders keep what they were booked
+        with. The fee is built into the prices brands see and is never shown to them on its own. `business` is printed on receipts; an empty string clears a field. Send at least one field.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                platformFeeBps: { type: integer, minimum: 0, maximum: 5000, description: 'Basis points: 1500 = 15%' }
+                bookingAmountPaise: { type: integer, minimum: 100, maximum: 10000000, description: 'Paid per service at checkout: 50000 = ₹500' }
+                business:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    legalName: { type: string, maxLength: 120 }
+                    address: { type: string, maxLength: 400 }
+                    email: { type: string }
+                    gstin: { type: string, description: '15 characters, e.g. 27ABCDE1234F1Z5' }
+      responses:
+        '200': { description: '`{ settings }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /payouts/account:
+    get:
+      tags: [Payouts]
+      summary: Where the creator is paid (masked)
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      responses:
+        '200': { description: '`{ account: null | { method: bank | upi, accountHolderName, accountLast4?, ifsc?, upiId?, updatedAt } }`. `upi` only for details saved before payouts became bank-only.' }
+    put:
+      tags: [Payouts]
+      summary: Save bank account details for payouts
+      description: Bank accounts only (UPI is not accepted for now). The account number is stored encrypted and only ever shown in full to admins making a payout. Saving replaces any earlier details, including old UPI details.
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountHolderName, accountNumber, ifsc]
+              additionalProperties: false
+              properties:
+                method: { type: string, enum: [bank], default: bank }
+                accountHolderName: { type: string, minLength: 2, maxLength: 100 }
+                accountNumber: { type: string, pattern: '^\d{9,18}$' }
+                ifsc: { type: string, description: 'e.g. HDFC0001234' }
+      responses:
+        '200': { description: '`{ account }` (masked)' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /payouts/earnings:
+    get:
+      tags: [Payouts]
+      summary: The creator's earnings and payouts
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      responses:
+        '200': { description: '`{ pendingPaise (completed, not paid out), inProgressPaise, paidPaise, pendingOrders, payouts }`' }
+
+  /admin/payouts/owed:
+    get:
+      tags: [Admin payouts]
+      summary: Creators owed money for completed orders, largest first
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: '`{ data: [{ creator, amountPaise, orders, oldestCompletedAt, account (masked) | null }] }`' }
+
+  /admin/payouts/owed/{creatorId}:
+    get:
+      tags: [Admin payouts]
+      summary: What one creator is owed, with full payout details
+      description: Includes the full bank account number, so every call is written to the audit log.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: creatorId, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ creator, account, orders, amountPaise }`' }
+        '404': { description: Not found }
+
+  /admin/payouts:
+    get:
+      tags: [Admin payouts]
+      summary: Payouts recorded so far
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: creatorId, schema: { type: string } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: '`{ data: [{ creator, amountPaise, orders, method, destination, reference, note, paidAt, paidBy }], pagination }`' }
+    post:
+      tags: [Admin payouts]
+      summary: Record a payout made to a creator
+      description: >-
+        Make the transfer first (bank or UPI), then record it with the reference. Marks the chosen completed
+        orders as paid out; an order can be paid out only once.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [creatorId, orderIds, reference]
+              additionalProperties: false
+              properties:
+                creatorId: { type: string }
+                orderIds: { type: array, minItems: 1, maxItems: 200, items: { type: string } }
+                reference: { type: string, minLength: 4, maxLength: 100, description: 'Bank UTR or UPI reference' }
+                note: { type: string, maxLength: 500 }
+      responses:
+        '201': { description: '`{ payout: { id, amountPaise, orders, reference, paidAt } }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: '`NO_PAYOUT_ACCOUNT` or `ORDERS_NOT_PAYABLE` (not completed, another creator''s, or already paid out)' }
+
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: The signed-in user's notifications, newest first
+      security: [{ bearerAuth: [] }]
+      x-access: Brand or creator
+      parameters:
+        - { in: query, name: unread, schema: { type: string, enum: ['true', 'false'] } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data: [{ id, type, title, body, link?, orderId?, read, createdAt }], unreadCount, pagination }`. Kept for 180 days.' }
+
+  /notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: Unread notifications (for the bell badge)
+      security: [{ bearerAuth: [] }]
+      x-access: Brand or creator
+      responses:
+        '200': { description: '`{ unreadCount }`' }
+
+  /notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Mark every notification read
+      security: [{ bearerAuth: [] }]
+      x-access: Brand or creator
+      responses:
+        '200': { description: '`{ updated, unreadCount: 0 }`' }
+
+  /notifications/{id}/read:
+    post:
+      tags: [Notifications]
+      summary: Mark one notification read
+      security: [{ bearerAuth: [] }]
+      x-access: Brand or creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ notification, unreadCount }`' }
+        '404': { description: Not found }
+
+  /receipts/{paymentId}:
+    get:
+      tags: [Receipts]
+      summary: A receipt for one of the brand's payments
+      description: '`paymentId` and `balancePaymentId` come from the order. Booking receipts list every order in the checkout.'
+      security: [{ bearerAuth: [] }]
+      x-access: Brand
+      parameters:
+        - { in: path, name: paymentId, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ receipt: { number, paymentId, kind, issuedAt, business, billedTo, items: [{ orderId, orderNumber, description, orderTotalPaise, amountPaise }] (no fee breakdown), totalPaise, currency, method, provider, gatewayPaymentId, refunds, note } }`' }
+        '404': { description: Not found or not paid }
+
+  /admin/disputes:
+    get:
+      tags: [Admin disputes]
+      summary: Disputes, open ones first (oldest first)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: status, schema: { type: string, enum: [open, resolved] } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: '`{ data: [{ id, orderId, orderNumber, status, reason, reasonLabel, openedBy, buyer, creator, messages, openedAt, updatedAt, outcome? }], pagination }`' }
+
+  /admin/disputes/{id}:
+    get:
+      tags: [Admin disputes]
+      summary: A dispute with the order and both sides' contact details
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ dispute, order, maxRefundPaise, contacts: { buyer, creator } }`' }
+        '404': { description: Not found }
+
+  /admin/disputes/{id}/messages:
+    post:
+      tags: [Admin disputes]
+      summary: Reply on a dispute (both sides see it, as Influenzaa support)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              additionalProperties: false
+              properties:
+                text: { type: string, minLength: 2, maxLength: 2000 }
+                links: { type: array, maxItems: 5, items: { type: string } }
+      responses:
+        '201': { description: 'Same as GET /admin/disputes/{id}' }
+        '409': { description: '`DISPUTE_NOT_OPEN`' }
+
+  /admin/disputes/{id}/resolve:
+    post:
+      tags: [Admin disputes]
+      summary: Resolve a dispute
+      description: >-
+        `continue`: the order resumes where it was, and a deadline that passed is extended (48 hours to deliver,
+        72 hours to review or post). `complete`: the order is completed and the creator is paid in full.
+        `refund`: the order is cancelled and `refundPaise` (0 up to what the brand paid) is refunded; the rest is
+        kept and the creator is not paid. Both sides are notified with the note.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outcome, note]
+              additionalProperties: false
+              properties:
+                outcome: { type: string, enum: [continue, complete, refund] }
+                refundPaise: { type: integer, minimum: 0, description: Required for refund }
+                note: { type: string, minLength: 10, maxLength: 2000 }
+      responses:
+        '200': { description: 'Same as GET /admin/disputes/{id}' }
+        '400': { description: '`VALIDATION_ERROR` or `INVALID_REFUND` (more than the brand paid)' }
+        '409': { description: '`DISPUTE_NOT_OPEN` (already resolved, or the order changed)' }
+
+  /campaigns:
+    post:
+      tags: [Campaigns]
+      summary: Post a requirement (brand)
+      description: >-
+        The post waits for an admin to approve it (`pending_review`) before creators can see it. Up to 20 posts
+        waiting for review or open per brand.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, categoryId, description, applyBy]
+              additionalProperties: false
+              properties:
+                title: { type: string, minLength: 5, maxLength: 120 }
+                categoryId: { type: string, description: 'Type of content (service category id from GET /catalog)' }
+                description: { type: string, minLength: 30, maxLength: 3000, description: "Product, key message, do's and don'ts, dates" }
+                links: { type: array, maxItems: 5, items: { type: string, format: uri, description: https only } }
+                nicheIds: { type: array, maxItems: 3, items: { type: string } }
+                city: { type: string, maxLength: 80, description: Preferred creator city (shown to creators, not enforced) }
+                languages: { type: array, maxItems: 5, items: { type: string }, description: 'From `languages` in GET /catalog' }
+                budgetMinPaise: { type: integer, description: 'Per creator, in what the brand pays' }
+                budgetMaxPaise: { type: integer }
+                applyBy: { type: string, format: date-time, description: 'At least an hour and at most 60 days ahead' }
+                creatorsNeeded: { type: integer, minimum: 1, maximum: 20, default: 1 }
+      responses:
+        '201': { description: '`{ campaign }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: TOO_MANY_CAMPAIGNS }
+
+  /campaigns/mine:
+    get:
+      tags: [Campaigns]
+      summary: The brand's posts, newest first
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: query, name: status, schema: { type: string, enum: [pending_review, open, rejected, closed] } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data: [{ id, title, category, status, acceptingApplications, applyBy, creatorsNeeded, hiredCount, applicationsCount, awaitingDecision, budgetMinPaise?, budgetMaxPaise?, rejection?, closed? }], pagination }`' }
+
+  /campaigns/mine/{id}:
+    get:
+      tags: [Campaigns]
+      summary: One of the brand's posts with its applications
+      description: >-
+        Each application's `pricePaise` is what the brand would pay (the platform fee is built in and never shown).
+        Withdrawn applications are left out.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ campaign, applications: [{ id, status, creator: { id, name, username, profilePictureUrl, city, rating, listed }, pricePaise, deliveryDays, revisionsIncluded, pitch, declineNote?, orderId?, createdAt }] }`' }
+        '404': { description: Not found }
+    put:
+      tags: [Campaigns]
+      summary: Edit a post waiting for review or not approved
+      description: The post goes back to `pending_review`. Approved posts cannot be edited; close them and post again.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, categoryId, description, applyBy]
+              additionalProperties: false
+              properties:
+                title: { type: string, minLength: 5, maxLength: 120 }
+                categoryId: { type: string, description: 'Type of content (service category id from GET /catalog)' }
+                description: { type: string, minLength: 30, maxLength: 3000, description: "Product, key message, do's and don'ts, dates" }
+                links: { type: array, maxItems: 5, items: { type: string, format: uri, description: https only } }
+                nicheIds: { type: array, maxItems: 3, items: { type: string } }
+                city: { type: string, maxLength: 80, description: Preferred creator city (shown to creators, not enforced) }
+                languages: { type: array, maxItems: 5, items: { type: string }, description: 'From `languages` in GET /catalog' }
+                budgetMinPaise: { type: integer, description: 'Per creator, in what the brand pays' }
+                budgetMaxPaise: { type: integer }
+                applyBy: { type: string, format: date-time, description: 'At least an hour and at most 60 days ahead' }
+                creatorsNeeded: { type: integer, minimum: 1, maximum: 20, default: 1 }
+      responses:
+        '200': { description: '`{ campaign }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: INVALID_CAMPAIGN_STATE }
+
+  /campaigns/mine/{id}/close:
+    post:
+      tags: [Campaigns]
+      summary: Close a post (no more applications or hires)
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ campaign }`' }
+        '409': { description: Already closed }
+
+  /campaigns/applications/{id}:
+    patch:
+      tags: [Campaigns]
+      summary: Shortlist or pass on an application (brand)
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status: { type: string, enum: [shortlisted, declined] }
+                note: { type: string, maxLength: 500, description: Shown to the creator when declining }
+      responses:
+        '200': { description: '`{ application: { id, status, declineNote? } }`' }
+        '409': { description: INVALID_APPLICATION_STATE }
+
+  /campaigns/applications/{id}/hire:
+    post:
+      tags: [Campaigns]
+      summary: Hire a creator (starts the booking payment)
+      description: >-
+        Returns a checkout session for the booking amount, like POST /checkout; finish it with
+        POST /checkout/{paymentId}/verify. Once paid, the order is created already accepted by the creator
+        (`awaiting_payment` for the balance, or `in_progress` if the booking covered everything), the application
+        becomes `hired`, and the post closes when every place is filled. Asking again resumes the same payment.
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '201': { description: '`{ payment, gateway, prefill }`' }
+        '409': { description: 'INVALID_APPLICATION_STATE, INVALID_CAMPAIGN_STATE, CAMPAIGN_FILLED, CREATOR_UNAVAILABLE or CATEGORY_UNAVAILABLE' }
+
+  /campaigns/open:
+    get:
+      tags: [Campaigns]
+      summary: Open brand posts (listed creators)
+      description: >-
+        Approved posts still taking applications, newest first. `budget` is in creator prices (what the creator
+        would earn). Creators who are not listed get 403 CREATOR_NOT_LISTED.
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: query, name: category, schema: { type: string }, description: Category slug }
+        - { in: query, name: niche, schema: { type: string }, description: Niche slug }
+        - { in: query, name: q, schema: { type: string, maxLength: 80 }, description: Words in the title }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data: [{ id, title, category, niches, city, languages, brand: { name }, budget?: { minPaise?, maxPaise? }, applyBy, creatorsNeeded, hiredCount, applicationsCount, acceptingApplications, closed, myApplication? }], pagination }`' }
+        '403': { description: CREATOR_NOT_LISTED }
+
+  /campaigns/open/{id}:
+    get:
+      tags: [Campaigns]
+      summary: One brand post (open, or one the creator applied to)
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ campaign: { …list fields, description, links, myApplication? } }`' }
+        '403': { description: CREATOR_NOT_LISTED }
+        '404': { description: Not found }
+
+  /campaigns/open/{id}/applications:
+    post:
+      tags: [Campaigns]
+      summary: Apply to a post with a quote and pitch
+      description: One application per creator and post; a withdrawn application can be sent again.
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pricePaise, deliveryDays, pitch]
+              additionalProperties: false
+              properties:
+                pricePaise: { type: integer, description: "The creator's price (what they earn); must be inside the category's range" }
+                deliveryDays: { type: integer, minimum: 1, maximum: 60 }
+                revisionsIncluded: { type: integer, minimum: 0, maximum: 5, default: 1 }
+                pitch: { type: string, minLength: 20, maxLength: 1500 }
+      responses:
+        '201': { description: '`{ application }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { description: CREATOR_NOT_LISTED }
+        '409': { description: 'ALREADY_APPLIED or APPLICATIONS_CLOSED' }
+
+  /campaigns/my-applications:
+    get:
+      tags: [Campaigns]
+      summary: The creator's applications, latest first
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data: [{ id, status, pricePaise, deliveryDays, revisionsIncluded, pitch, declineNote?, orderId?, campaign: { id, title, category, brand, closed } }], pagination }`' }
+
+  /campaigns/my-applications/{id}:
+    put:
+      tags: [Campaigns]
+      summary: Change a quote or pitch (before the brand acts on it)
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pricePaise, deliveryDays, pitch]
+              additionalProperties: false
+              properties:
+                pricePaise: { type: integer, description: "The creator's price (what they earn); must be inside the category's range" }
+                deliveryDays: { type: integer, minimum: 1, maximum: 60 }
+                revisionsIncluded: { type: integer, minimum: 0, maximum: 5, default: 1 }
+                pitch: { type: string, minLength: 20, maxLength: 1500 }
+      responses:
+        '200': { description: '`{ application }`' }
+        '409': { description: INVALID_APPLICATION_STATE }
+
+  /campaigns/my-applications/{id}/withdraw:
+    post:
+      tags: [Campaigns]
+      summary: Withdraw an application (before being hired)
+      security: [{ bearerAuth: [] }]
+      x-access: Creator
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ application }`' }
+        '409': { description: INVALID_APPLICATION_STATE }
+
+  /admin/campaigns:
+    get:
+      tags: [Admin campaigns]
+      summary: Brand posts (waiting for review are oldest first)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: status, schema: { type: string, enum: [pending_review, open, rejected, closed] } }
+        - { in: query, name: q, schema: { type: string, maxLength: 80 } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data: [{ …post, brand: { id, name } }], counts: { pending_review }, pagination }`' }
+
+  /admin/campaigns/{id}:
+    get:
+      tags: [Admin campaigns]
+      summary: One post with every application (creator price and listed price)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ campaign: { …, brand, review? }, applications: [{ …, creatorPricePaise, listedPricePaise }] }`' }
+        '404': { description: Not found }
+
+  /admin/campaigns/{id}/review:
+    post:
+      tags: [Admin campaigns]
+      summary: Approve or reject a post waiting for review
+      description: Approving makes the post visible to listed creators. The brand is told either way.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              additionalProperties: false
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                reason: { type: string, maxLength: 1000, description: 'Required (10+ characters) when rejecting; shown to the brand' }
+      responses:
+        '200': { description: 'Same as GET /admin/campaigns/{id}' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: Not waiting for review }
+
+  /admin/campaigns/{id}/close:
+    post:
+      tags: [Admin campaigns]
+      summary: Close (remove) a post
+      description: Orders already placed from the post are not affected.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason: { type: string, minLength: 10, maxLength: 1000, description: Shown to the brand }
+      responses:
+        '200': { description: 'Same as GET /admin/campaigns/{id}' }
+        '409': { description: Already closed }
+
+  /contact:
+    get:
+      tags: [Contact]
+      summary: Business contact details and message topics
+      description: The legal name, address and email admins set under Commission (shown on the contact and legal pages), and the topics the contact form offers.
+      responses:
+        '200': { description: '`{ legalName, address?, email?, topics: [{ value, label }] }`' }
+    post:
+      tags: [Contact]
+      summary: Send a message to the team
+      description: No sign-in needed. Limited to 5 messages an hour per IP. The team is emailed at the business email when one is set. A filled `website` field (a honeypot) is answered with 201 but not stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, topic, message]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 2, maxLength: 80 }
+                email: { type: string, format: email }
+                phone: { type: string, maxLength: 20 }
+                topic: { type: string, enum: [general, brand, creator, payments, partnership, press, other] }
+                message: { type: string, minLength: 20, maxLength: 3000 }
+                website: { type: string, description: Honeypot. Leave empty. }
+      responses:
+        '201': { description: '`{ message: { id, createdAt } }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '429': { description: RATE_LIMITED }
+
+  /admin/contact-messages:
+    get:
+      tags: [Admin contact messages]
+      summary: Contact messages, newest first
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: status, schema: { type: string, enum: [new, resolved] } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: '`{ data: [{ id, name, email, phone?, topic, topicLabel, message, status, note?, resolvedAt?, createdAt }], counts: { new }, pagination }`' }
+
+  /admin/contact-messages/{id}:
+    patch:
+      tags: [Admin contact messages]
+      summary: Mark a message resolved, or reopen it
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status: { type: string, enum: [new, resolved] }
+                note: { type: string, maxLength: 1000, description: Internal note (admins only) }
+      responses:
+        '200': { description: '`{ message }`' }
+        '404': { description: Not found }
+
+  /admin/reviews:
+    get:
+      tags: [Admin reviews]
+      summary: Reviews, newest first
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: hidden, schema: { type: string, enum: ['true', 'false'] } }
+        - { in: query, name: maxRating, description: 'e.g. 2 for 1 and 2 star reviews', schema: { type: integer, minimum: 1, maximum: 5 } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: '`{ data: [{ id, orderId, orderNumber, serviceTitle, rating, comment, hidden, hiddenReason, buyer, creator, createdAt }], pagination }`' }
+
+  /admin/reviews/{id}:
+    patch:
+      tags: [Admin reviews]
+      summary: Hide or restore a review
+      description: Hidden reviews are not public and do not count toward the creator's rating.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hidden]
+              additionalProperties: false
+              properties:
+                hidden: { type: boolean }
+                reason: { type: string, minLength: 5, maxLength: 500, description: Required when hiding }
+      responses:
+        '200': { description: '`{ review: { id, hidden, hiddenReason } }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { description: Not found }
+
+  /admin/reports/summary:
+    get:
+      tags: [Admin reports]
+      summary: Money and orders in a date range
+      description: >-
+        Days are in India time; both dates are included (up to 366 days; default the last 30 days).
+        `collected`: booking and balance payments received. `refunded`: refunds processed. `revenue`: platform
+        fees on orders completed plus what was kept from orders cancelled. `now` ignores the range.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: '`{ range, collected, refunded, revenue, orders, creatorEarningsPaise, payouts, now: { owedToCreatorsPaise, ordersAwaitingPayout, heldOnActiveOrdersPaise, activeOrders, openDisputes }, daily: [{ day, collectedPaise, revenuePaise }], topCreators, topBrands }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /admin/reports/orders.csv:
+    get:
+      tags: [Admin reports]
+      summary: Orders placed in a date range, as CSV
+      description: One row per order (up to 10,000), amounts in rupees. UTF-8 with a byte-order mark for Excel.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: text/csv }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /admin/reports/receipts/{paymentId}:
+    get:
+      tags: [Admin reports]
+      summary: Any payment's receipt
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: paymentId, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 'Same as GET /receipts/{paymentId}' }
+        '404': { description: Not found or not paid }
+
+  /admin/creators:
+    get:
+      tags: [Admin creators]
+      summary: Creators with verification, profile review and Instagram status
+      description: Creators waiting on an admin (pending verification or submitted profile) come first, oldest first.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: verification, schema: { type: string, enum: [unverified, pending, approved, rejected] } }
+        - { in: query, name: instagram, schema: { type: string, enum: [active, revoked, expired, disconnected, none] } }
+        - { in: query, name: profile, description: Profile review status, schema: { type: string, enum: [draft, submitted, approved, changes_requested, rejected, suspended] } }
+        - { in: query, name: changed, description: 'Only approved profiles edited since approval', schema: { type: string, enum: ['true'] } }
+        - { in: query, name: q, description: 'Name, email, phone digits or Instagram handle', schema: { type: string } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: '`{ data, pagination }`' }
+
+  /admin/creators/{id}:
+    get:
+      tags: [Admin creators]
+      summary: Creator detail (profile, niches, services, completion, visibility, Instagram data, recent posts, history)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Detail }
+        '404': { description: Not a creator }
+
+  /admin/creators/{id}/verification:
+    patch:
+      tags: [Admin creators]
+      summary: Approve or reject a creator's verification
+      description: Rejecting needs a reason (shown to the creator). Approving an Instagram-based request needs an active connection. Audit-logged.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: '`{ profile }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: '`NOTHING_TO_REVIEW` or `INSTAGRAM_NOT_ACTIVE`' }
+
+  /admin/creators/{id}/status:
+    patch:
+      tags: [Admin creators]
+      summary: Moderate the creator profile
+      description: >-
+        approve (from submitted or suspended, or from approved when edited since approval; needs approved
+        Instagram verification and a complete profile), request_changes (from submitted or approved),
+        reject (from submitted), suspend (from approved). Every action except approve needs a reason,
+        which the creator sees. Audit-logged.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [approve, request_changes, reject, suspend] }
+                reason: { type: string, minLength: 5, maxLength: 500 }
+      responses:
+        '200': { description: '`{ profile }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { description: '`INVALID_TRANSITION`, `VERIFICATION_NOT_APPROVED`, `PROFILE_INCOMPLETE` or `CONFLICT`' }
+
+  /admin/catalog:
+    get:
+      tags: [Admin catalog]
+      summary: All niches and service categories, including inactive ones
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: '`{ niches, serviceCategories }`' }
+
+  /admin/catalog/niches:
+    post:
+      tags: [Admin catalog]
+      summary: Add a niche
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, name]
+              properties:
+                slug: { type: string, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' }
+                name: { type: string }
+                sortOrder: { type: integer }
+      responses:
+        '201': { description: '`{ niche }`' }
+        '409': { description: '`SLUG_TAKEN`' }
+
+  /admin/catalog/niches/{id}:
+    patch:
+      tags: [Admin catalog]
+      summary: Rename, reorder or (de)activate a niche
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                active: { type: boolean }
+                sortOrder: { type: integer }
+      responses:
+        '200': { description: '`{ niche }`' }
+
+  /admin/catalog/service-categories:
+    post:
+      tags: [Admin catalog]
+      summary: Add a service category with price limits in paise
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, name, minPricePaise, maxPricePaise]
+              properties:
+                slug: { type: string }
+                name: { type: string }
+                description: { type: string, maxLength: 300 }
+                minPricePaise: { type: integer, minimum: 10000 }
+                maxPricePaise: { type: integer, maximum: 100000000 }
+                requiresPosting: { type: boolean, description: 'Orders end with a live Instagram post link. False for UGC.' }
+                sortOrder: { type: integer }
+      responses:
+        '201': { description: '`{ serviceCategory }`' }
+        '409': { description: '`SLUG_TAKEN`' }
+
+  /admin/catalog/service-categories/{id}:
+    patch:
+      tags: [Admin catalog]
+      summary: Update a service category (existing services keep their price until edited)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+                minPricePaise: { type: integer }
+                maxPricePaise: { type: integer }
+                requiresPosting: { type: boolean, description: 'Orders end with a live Instagram post link. False for UGC.' }
+                active: { type: boolean }
+                sortOrder: { type: integer }
+      responses:
+        '200': { description: '`{ serviceCategory }`' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Cart:
+      description: '`{ items: [{ serviceId, title, category, pricePaise (listed, fee included), bookingPaise, deliveryDays, revisionsIncluded, creator, available, unavailableReason? }], bookingAmountPaise, totalPaise, payNowPaise, payLaterPaise, maxItems }`'
+    Order:
+      description: '`{ order: { id, number, status, late, service, brief, creator, buyer, pricePaise (fee included)/totalPaise/bookingPaise/balancePaise/paidPaise/balancePaidAt/lateCancelRefundPaise? (brand), pricePaise/feePaise/feeBps (admin) or earningsPaise/payoutStatus (creator), acceptBy, payBy, deliverBy, reviewBy, postBy, revisionsUsed, drafts: [{ id, url?, files: [{ index, name, contentType, sizeBytes }], note, decision, feedback }], livePostUrl, dispute?: { id, status, openedAt }, review?: { rating, at }, paymentId/balancePaymentId (brand, for receipts), cancellation?, refund? (brand: amount only; admin also retainedPaise), events, actions } }`. `actions` may include `open_dispute`, `dispute_message` (while a dispute is open, nothing else) and `review` (brand).'
+    CreatorProfileView:
+      description: '`{ profile, niches, activeServices, completion: { items, percent, ready }, visibility: { public, reasons } }`'
+    ValidationError:
+      description: '`VALIDATION_ERROR` with per-field details'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: '`UNAUTHORIZED`, `TOKEN_INVALID` or `ACCOUNT_INACTIVE`'
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: VALIDATION_ERROR }
+            message: { type: string }
+            details:
+              oneOf:
+                - type: array
+                  items:
+                    type: object
+                    properties:
+                      path: { type: string }
+                      message: { type: string }
+                - type: object
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [creator, buyer, admin] }
+        status: { type: string, enum: [pending, active, suspended] }
+        name: { type: string }
+        phone: { type: string, example: '+919876543210' }
+        email: { type: string }
+        phoneVerifiedAt: { type: string, format: date-time }
+        emailVerifiedAt: { type: string, format: date-time }
+        lastLoginAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    OtpChallengeResponse:
+      type: object
+      properties:
+        otp:
+          type: object
+          properties:
+            channel: { type: string, enum: [sms, email] }
+            destination: { type: string, example: '+91******3210' }
+            purpose: { type: string, enum: [register, login] }
+            expiresInSeconds: { type: integer, example: 300 }
+            resendAfterSeconds: { type: integer, example: 60 }
+            devCode: { type: string, description: Development only (OTP_DEV_ECHO). Never returned in production. }
+    SessionResponse:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        accessToken: { type: string }
+        accessTokenExpiresIn: { type: integer, example: 900 }
+    InstagramStatus:
+      type: object
+      properties:
+        provider: { type: string, enum: [meta, mock] }
+        connection:
+          nullable: true
+          type: object
+          properties:
+            status: { type: string, enum: [active, revoked, expired] }
+            username: { type: string }
+            accountType: { type: string, enum: [BUSINESS, MEDIA_CREATOR] }
+            followersCount: { type: integer }
+            mediaCount: { type: integer }
+            engagementRateBp: { type: integer, description: 'Engagement rate in basis points (260 = 2.60%)' }
+            avgLikes: { type: integer }
+            avgComments: { type: integer }
+            permissions: { type: array, items: { type: string } }
+            insightsUnavailable: { type: boolean }
+            lastSyncedAt: { type: string, format: date-time }
+            revokedReason: { type: string }
+        verification:
+          type: object
+          properties:
+            status: { type: string, enum: [unverified, pending, approved, rejected] }
+            method: { type: string, enum: [instagram_oauth, manual] }
+            reason: { type: string }
+        recentMedia: { type: array, items: { type: object } }
+        insights: { type: object, nullable: true }
+    CreatorServiceInput:
+      type: object
+      description: All fields are required when creating; any subset when updating.
+      properties:
+        categoryId: { type: string }
+        title: { type: string, minLength: 3, maxLength: 80 }
+        description: { type: string, maxLength: 1000 }
+        pricePaise: { type: integer, minimum: 10000, maximum: 100000000, description: 'Whole paise (₹2,500 = 250000)' }
+        deliveryDays: { type: integer, minimum: 1, maximum: 60 }
+        revisionsIncluded: { type: integer, minimum: 0, maximum: 5, default: 1 }
+    NamedRef:
+      type: object
+      properties:
+        slug: { type: string, example: fashion }
+        name: { type: string, example: Fashion }
+    PublicInstagram:
+      type: object
+      properties:
+        source:
+          type: string
+          enum: [instagram, manual]
+          description: '`instagram`: synced from the connected account. `manual`: follower count stated by the creator and checked by our team; no engagement data.'
+        username: { type: string }
+        profileUrl: { type: string, example: 'https://www.instagram.com/priya.styles/' }
+        profilePictureUrl: { type: string, description: Instagram CDN URL (source `instagram` only) }
+        followersCount: { type: integer }
+        engagementRateBp: { type: integer, description: 'Engagement rate in basis points (260 = 2.60%); source `instagram` only' }
+    CreatorCard:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        bio: { type: string, description: First 160 characters }
+        city: { type: string }
+        state: { type: string }
+        languages: { type: array, items: { type: string } }
+        niches: { type: array, items: { $ref: '#/components/schemas/NamedRef' }, description: Active niches only }
+        instagram: { $ref: '#/components/schemas/PublicInstagram' }
+        startingPricePaise: { type: integer, description: Lowest listed price (fee included) among the services that match the filters }
+        activeServices: { type: integer }
+        serviceCategories: { type: array, items: { $ref: '#/components/schemas/NamedRef' } }
+        rating: { $ref: '#/components/schemas/Rating' }
+    Rating:
+      type: object
+      description: From brands' reviews of completed orders; `average` (one decimal) is absent when there are no reviews
+      properties:
+        average: { type: number, example: 4.6 }
+        count: { type: integer }
+    Pagination:
+      type: object
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }

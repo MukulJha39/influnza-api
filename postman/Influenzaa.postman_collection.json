@@ -1,0 +1,4851 @@
+{
+  "info": {
+    "name": "Influenzaa API",
+    "description": "Influenzaa marketplace REST API.\n\n**Authentication.** Creators and buyers sign in on the website with a one-time code (OTP).\nAdmins sign in on the admin portal with email and password. Both receive a short-lived\nJWT access token in the response body (send it as `Authorization: Bearer <token>`) and a\nrotating refresh token in an httpOnly cookie:\n\n- website: cookie `inf_rt`, path `/api/v1/auth`\n- admin portal: cookie `inf_admin_rt`, path `/api/v1/admin/auth`\n\nBrowsers must call refresh/logout/verify/login with `credentials: 'include'`.\nReusing a refresh token that was already rotated revokes the whole session.\n\n**Errors** always have the shape `{ \"error\": { \"code\", \"message\", \"details\"? } }`.\n\nGenerated from api/src/openapi.yaml (v0.8.0) by `npm run docs:api`. Do not edit by hand; regenerate instead.",
+    "version": "0.8.0",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000/api/v1"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "otpCode",
+      "value": ""
+    },
+    {
+      "key": "creatorUserId",
+      "value": ""
+    },
+    {
+      "key": "nicheId",
+      "value": ""
+    },
+    {
+      "key": "categoryId",
+      "value": ""
+    },
+    {
+      "key": "serviceId",
+      "value": ""
+    },
+    {
+      "key": "adminNicheId",
+      "value": ""
+    },
+    {
+      "key": "adminCategoryId",
+      "value": ""
+    },
+    {
+      "key": "deletionCode",
+      "value": ""
+    },
+    {
+      "key": "listedCreatorId",
+      "value": ""
+    },
+    {
+      "key": "listedServiceId",
+      "value": ""
+    },
+    {
+      "key": "checkoutId",
+      "value": ""
+    },
+    {
+      "key": "razorpayOrderId",
+      "value": ""
+    },
+    {
+      "key": "orderId",
+      "value": ""
+    },
+    {
+      "key": "payoutCreatorId",
+      "value": ""
+    },
+    {
+      "key": "uploadId",
+      "value": ""
+    },
+    {
+      "key": "draftId",
+      "value": ""
+    },
+    {
+      "key": "fileIndex",
+      "value": ""
+    },
+    {
+      "key": "notificationId",
+      "value": ""
+    },
+    {
+      "key": "disputeId",
+      "value": ""
+    },
+    {
+      "key": "reviewId",
+      "value": ""
+    },
+    {
+      "key": "uploadKey",
+      "value": ""
+    },
+    {
+      "key": "campaignId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "contactMessageId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /health · Get API dependency health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Access: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "description": "Creator and buyer authentication (website)",
+      "item": [
+        {
+          "name": "POST /auth/register · Start sign-up and send a registration code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Creators and buyers sign up with either a mobile number or an email (exactly one).\nThe account stays `pending` until the code is verified.\nRetrying an unverified sign-up updates its name/role and sends a new code.\nRate limited: 10 requests / 15 min per IP; 60 s between codes; 5 codes / hour per identifier.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"creator\",\n  \"name\": \"Test Creator\",\n  \"email\": \"{{creatorEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.otp && body.otp.devCode) pm.collectionVariables.set('otpCode', body.otp.devCode);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/login · Send a login code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Always returns the same response shape. Unknown, suspended and admin accounts receive\nno code, so the response does not reveal whether an account exists.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{creatorEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.otp && body.otp.devCode) pm.collectionVariables.set('otpCode', body.otp.devCode);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/verify-otp · Verify a code and start a session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/verify-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "verify-otp"
+              ]
+            },
+            "description": "Sets the `inf_rt` refresh cookie. A code is valid for 5 minutes and 5 attempts, and can be used once.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{creatorEmail}}\",\n  \"purpose\": \"register\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.accessToken) pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "if (body.user && body.user.role === 'creator') pm.collectionVariables.set('creatorUserId', body.user.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/refresh · Rotate the refresh cookie and get a new access token",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Access: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.accessToken) pm.collectionVariables.set('accessToken', body.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/logout · End the current session",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Revokes the refresh token family and clears the cookie. No access token needed.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /auth/me · Get the signed-in user",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin auth",
+      "item": [
+        {
+          "name": "POST /admin/auth/login · Admin email + password login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Sets the `inf_admin_rt` cookie. Rate limited to 10 attempts / 15 min per IP. All attempts are audit-logged.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.accessToken) pm.collectionVariables.set('adminToken', body.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/auth/refresh · Rotate the admin refresh cookie",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Access: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.accessToken) pm.collectionVariables.set('adminToken', body.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/auth/logout · End the admin session",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Access: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin users",
+      "item": [
+        {
+          "name": "GET /admin/users · List users",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "role",
+                  "value": "creator",
+                  "disabled": true,
+                  "description": "`creator` \\\\| `buyer` \\\\| `admin`"
+                },
+                {
+                  "key": "status",
+                  "value": "pending",
+                  "disabled": true,
+                  "description": "`pending` \\\\| `active` \\\\| `suspended`"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Search name"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Requires an admin access token issued by `/admin/auth/login`.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Instagram",
+      "description": "Creator Instagram connection (Instagram API with Instagram Login)",
+      "item": [
+        {
+          "name": "GET /instagram/connect · Start connecting an Instagram professional account",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instagram/connect",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instagram",
+                "connect"
+              ]
+            },
+            "description": "Creator only. Returns Instagram's authorize URL (single-use state, valid 10 minutes) and sets an\nhttpOnly `inf_ig_nonce` cookie scoped to the callback path. Call with `credentials: 'include'`,\nthen send the browser to `authorizeUrl`.\n\nAccess: Creator"
+          }
+        },
+        {
+          "name": "GET /instagram/callback · OAuth redirect target (browser only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instagram/callback",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instagram",
+                "callback"
+              ],
+              "query": [
+                {
+                  "key": "code",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string"
+                },
+                {
+                  "key": "state",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string"
+                }
+              ]
+            },
+            "description": "Validates the state and browser nonce, exchanges the code for a 60-day token (stored encrypted),\nfetches the profile and recent media, then redirects to\n`WEBSITE_URL/dashboard/instagram?result=connected` or `?result=error&reason=<reason>`.\nReasons: `invalid_state`, `expired_state`, `access_denied`, `not_creator`, `not_professional`,\n`account_in_use`, `code_exchange_failed`, `instagram_unavailable`.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /instagram/status · Connection, verification and recent data for the signed-in creator",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instagram/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instagram",
+                "status"
+              ]
+            },
+            "description": "Access: Creator"
+          }
+        },
+        {
+          "name": "POST /instagram/sync · Refresh Instagram data now",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instagram/sync",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instagram",
+                "sync"
+              ]
+            },
+            "description": "Queued on BullMQ when Redis is available, otherwise run immediately. Once every 5 minutes.\n\nAccess: Creator"
+          }
+        },
+        {
+          "name": "POST /instagram/disconnect · Disconnect Instagram",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instagram/disconnect",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instagram",
+                "disconnect"
+              ]
+            },
+            "description": "Deletes the stored token and copies of recent posts, and unlinks the account.\n\nAccess: Creator"
+          }
+        },
+        {
+          "name": "POST /instagram/meta/deauthorize · Meta deauthorize callback",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instagram/meta/deauthorize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instagram",
+                "meta",
+                "deauthorize"
+              ]
+            },
+            "description": "Called by Meta when a creator removes the app. Verifies `signed_request` with the app secret and flags the connection as revoked.\n\nAccess: Meta (signed request)",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "signed_request",
+                  "value": "",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /instagram/meta/data-deletion · Meta data deletion request callback",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instagram/meta/data-deletion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instagram",
+                "meta",
+                "data-deletion"
+              ]
+            },
+            "description": "Deletes all Instagram data held for the account and returns Meta's required `{ url, confirmation_code }`.\n\nAccess: Meta (signed request)",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "signed_request",
+                  "value": "",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /instagram/data-deletion/{code} · Data deletion status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/instagram/data-deletion/:code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "instagram",
+                "data-deletion",
+                ":code"
+              ],
+              "variable": [
+                {
+                  "key": "code",
+                  "value": "{{deletionCode}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Catalog",
+      "description": "Niches, service categories, languages and states",
+      "item": [
+        {
+          "name": "GET /catalog · Active niches and service categories, plus languages and states",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/catalog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalog"
+              ]
+            },
+            "description": "Access: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.niches && body.niches[0]) pm.collectionVariables.set('nicheId', body.niches[0].id);",
+                  "const reel = (body.serviceCategories || []).find((c) => c.slug === 'reel') || (body.serviceCategories || [])[0];",
+                  "if (reel) pm.collectionVariables.set('categoryId', reel.id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Creators",
+      "item": [
+        {
+          "name": "GET /creators/me · Own creator profile with completion checklist and public visibility",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/creators/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "creators",
+                "me"
+              ]
+            },
+            "description": "Access: Creator"
+          }
+        },
+        {
+          "name": "PUT /creators/me · Update profile fields (partial)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/creators/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "creators",
+                "me"
+              ]
+            },
+            "description": "Unknown fields are rejected. The city is title-cased, duplicate niches and languages are removed. Editing an approved profile keeps it approved and sets `review.changedSinceApproval` for admins.\n\nAccess: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bio\": \"I create honest fashion and travel Reels for young Indian audiences, mostly in Hindi and English.\",\n  \"nicheIds\": [\n    \"{{nicheId}}\"\n  ],\n  \"city\": \"Mumbai\",\n  \"state\": \"Maharashtra\",\n  \"languages\": [\n    \"Hindi\",\n    \"English\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /creators/me/submit · Submit the profile for admin review",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/creators/me/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "creators",
+                "me",
+                "submit"
+              ]
+            },
+            "description": "Needs every checklist item: bio (50+ characters), a niche, city and state, a language, an active service and Instagram verification pending or approved. Allowed from draft, changes_requested and rejected.\n\nAccess: Creator"
+          }
+        },
+        {
+          "name": "POST /creators/me/manual-verification · Ask for manual verification (fallback when Instagram cannot be connected)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/creators/me/manual-verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "creators",
+                "me",
+                "manual-verification"
+              ]
+            },
+            "description": "Access: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"instagramHandle\": \"@your.handle\",\n  \"followersClaimed\": 12000,\n  \"note\": \"Insights screenshots available on request\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Creator services",
+      "description": "A creator's own service menu. Prices are integer paise.",
+      "item": [
+        {
+          "name": "GET /creator-services/mine · Own active and paused services (archived ones are hidden)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/creator-services/mine",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "creator-services",
+                "mine"
+              ]
+            },
+            "description": "Access: Creator"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0] && !pm.collectionVariables.get('serviceId')) pm.collectionVariables.set('serviceId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /creator-services · Add a service",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/creator-services",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "creator-services"
+              ]
+            },
+            "description": "The price must be inside the platform limits (₹100 to ₹10,00,000) and the category's limits. Up to 20 services.\n\nAccess: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"categoryId\": \"{{categoryId}}\",\n  \"title\": \"30-second product Reel\",\n  \"description\": \"One Reel with voiceover, posted on my profile, with 30 days of usage rights.\",\n  \"pricePaise\": 250000,\n  \"deliveryDays\": 5,\n  \"revisionsIncluded\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.service) pm.collectionVariables.set('serviceId', body.service.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /creator-services/{id} · Update a service (partial)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/creator-services/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "creator-services",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{serviceId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pricePaise\": 300000,\n  \"deliveryDays\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /creator-services/{id} · Archive a service",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/creator-services/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "creator-services",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{serviceId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "The record is kept for order history and cannot be restored.\n\nAccess: Creator"
+          }
+        },
+        {
+          "name": "PATCH /creator-services/{id}/status · Pause or re-activate a service",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/creator-services/:id/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "creator-services",
+                ":id",
+                "status"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{serviceId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"paused\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Discovery",
+      "description": "Public creator search and profiles for buyers. No sign-in needed.",
+      "item": [
+        {
+          "name": "GET /discovery/creators · Search listed creators",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/discovery/creators",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "discovery",
+                "creators"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Creator name, Instagram handle, city or niche name"
+                },
+                {
+                  "key": "niche",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Niche slug from GET /catalog"
+                },
+                {
+                  "key": "category",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Service category slug from GET /catalog"
+                },
+                {
+                  "key": "city",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Whole city name, any case (see GET /discovery/filters)"
+                },
+                {
+                  "key": "state",
+                  "value": "",
+                  "disabled": true,
+                  "description": "One of `states` from GET /catalog"
+                },
+                {
+                  "key": "language",
+                  "value": "",
+                  "disabled": true,
+                  "description": "One of `languages` from GET /catalog"
+                },
+                {
+                  "key": "minPricePaise",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Lowest listed price (fee included)"
+                },
+                {
+                  "key": "maxPricePaise",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Highest listed price (fee included)"
+                },
+                {
+                  "key": "minFollowers",
+                  "value": "",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "maxFollowers",
+                  "value": "",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "sort",
+                  "value": "followers",
+                  "disabled": true,
+                  "description": "`engagement` puts creators without synced engagement (manually verified) last; `rating` puts creators without reviews last"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "24",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Public; no sign-in needed. Only listed creators are returned: active account, approved Instagram verification, approved profile and at least one active service. Creators verified through Instagram login also need a working connection (not revoked, expired or disconnected). Prices are listed prices: the creator's price with the platform fee included (the fee is never shown on its own). Category and price filters apply to the same service, price filters use listed prices, and `startingPricePaise` is the lowest listed price among the services that match them. Empty parameters are ignored. Unknown niche or category slugs return no creators. Responses may be cached for 30 seconds.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0]) pm.collectionVariables.set('listedCreatorId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /discovery/creators/{id}/reviews · A listed creator's reviews",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/discovery/creators/:id/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "discovery",
+                "creators",
+                ":id",
+                "reviews"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "10",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{listedCreatorId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Public. Visible reviews, newest first, with the rating breakdown. Brands are shown by first name and initial.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /discovery/creators/{id} · A listed creator's public profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/discovery/creators/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "discovery",
+                "creators",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{listedCreatorId}}",
+                  "description": "Creator id (`id` from the search results)"
+                }
+              ]
+            },
+            "description": "Public. Returns the profile, Instagram numbers, active services (cheapest first) and up to 9 recent posts (creators connected through Instagram only). Contact details are never included. Responses may be cached for 60 seconds.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.services && body.services[0]) pm.collectionVariables.set('listedServiceId', body.services[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /discovery/filters · Cities that have listed creators",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/discovery/filters",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "discovery",
+                "filters"
+              ]
+            },
+            "description": "Public. Up to 200 cities, most creators first. Niches, categories, languages and states come from GET /catalog. Responses may be cached for 5 minutes.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cart",
+      "description": "A brand's cart. Prices are integer paise and already include the platform fee, which brands never see on its own.",
+      "item": [
+        {
+          "name": "GET /cart · The brand's cart with live prices, availability and totals",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cart",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cart"
+              ]
+            },
+            "description": "`totalPaise` covers only items that can be bought. Each item has `available` and, if not, `unavailableReason` (service paused or removed, creator no longer listed). Each item's `pricePaise` is its listed price: the platform fee is included and never returned on its own. `payNowPaise` is the booking amounts charged at checkout (`bookingAmountPaise` per service, or the whole total if less); `payLaterPaise` is paid order by order after each creator accepts.\n\nAccess: Buyer"
+          }
+        },
+        {
+          "name": "POST /cart/items · Add a service to the cart",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/cart/items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cart",
+                "items"
+              ]
+            },
+            "description": "Adding a service that is already in the cart does nothing. Up to 10 services.\n\nAccess: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceId\": \"{{listedServiceId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /cart/items/{serviceId} · Remove a service from the cart",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/cart/items/:serviceId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "cart",
+                "items",
+                ":serviceId"
+              ],
+              "variable": [
+                {
+                  "key": "serviceId",
+                  "value": "{{listedServiceId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Buyer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Checkout",
+      "description": "Razorpay payments. A booking payment (one booking amount per service in the cart) creates the orders; a balance payment (POST /orders/{id}/pay) pays the rest of one order after the creator accepts",
+      "item": [
+        {
+          "name": "POST /checkout · Start paying for the whole cart",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/checkout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "checkout"
+              ]
+            },
+            "description": "Copies every cart item (price, fee, booking amount, delivery time, revisions) into a booking payment and creates a Razorpay order for the booking amounts (`payNowPaise` of the cart), not the full total. Open Razorpay Checkout with `gateway.keyId` and `gateway.orderId`, then send its result to POST /checkout/{id}/verify. The brief is copied to every order. Nothing is charged until the payment is confirmed with Razorpay.\n\nAccess: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"brief\": {\n    \"requirements\": \"A 30-second Reel showing our new monsoon jacket outdoors. Mention the 20% launch offer.\",\n    \"links\": [\n      \"https://example.com/monsoon-jacket\"\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.payment) pm.collectionVariables.set('checkoutId', body.payment.id);",
+                  "if (body.gateway) pm.collectionVariables.set('razorpayOrderId', body.gateway.orderId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /checkout/{id} · A checkout's status, with its orders once paid",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/checkout/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "checkout",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{checkoutId}}",
+                  "description": "`payment.id` from POST /checkout or POST /orders/{id}/pay"
+                }
+              ]
+            },
+            "description": "Access: Buyer"
+          }
+        },
+        {
+          "name": "POST /checkout/{id}/verify · Confirm a payment after Razorpay Checkout succeeds",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/checkout/:id/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "checkout",
+                ":id",
+                "verify"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{checkoutId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Works for booking and balance payments. Checks the Razorpay signature, then fetches the payment from Razorpay and checks its order and amount (captures it if it is only authorized). A booking payment then creates one order per service and empties the cart; a balance payment starts the work on its order (status `in_progress`, delivery clock starts). A balance that arrives after its order was cancelled is refunded in full. Safe to call again; the Razorpay webhook does the same if the browser never returns.\n\nAccess: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpayOrderId\": \"{{razorpayOrderId}}\",\n  \"razorpayPaymentId\": \"pay_XXXXXXXXXXXXXX\",\n  \"razorpaySignature\": \"<from Razorpay Checkout>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.orders && body.orders[0]) pm.collectionVariables.set('orderId', body.orders[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /checkout/{id}/mock-pay · Complete a checkout without paying (mock gateway only)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/checkout/:id/mock-pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "checkout",
+                ":id",
+                "mock-pay"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{checkoutId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Development only (`PAYMENT_PROVIDER=mock`). Returns 404 when Razorpay is configured.\n\nAccess: Buyer"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.orders && body.orders[0]) pm.collectionVariables.set('orderId', body.orders[0].id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Orders",
+      "description": "Order flow for brands and creators (accept, drafts, revisions, approval, live post, cancellation)",
+      "item": [
+        {
+          "name": "GET /orders · The signed-in user's orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "active",
+                  "disabled": true,
+                  "description": "A status, or a group: `active` (still in progress), `completed`, `cancelled`"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Brands see the orders they placed; creators see the orders they received. `counts` gives the number in each status.\n\nAccess: Signed-in creator or buyer"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0] && !pm.collectionVariables.get('orderId')) pm.collectionVariables.set('orderId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /orders/{id} · One order with brief, drafts, timeline and the actions available to you",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "`actions` lists what the caller can do now (accept, decline, pay_balance, submit_draft, submit_live_link, approve, request_revision, cancel). `late` is true once the creator misses the delivery or posting date. `payBy` is the deadline to pay the balance while the status is `awaiting_payment`. Brands see the refund; creators do not. Contact details are never included.\n\nAccess: Signed-in creator or buyer"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "const draft = body.order && body.order.drafts && body.order.drafts[body.order.drafts.length - 1];",
+                  "if (draft) { pm.collectionVariables.set('draftId', draft.id); pm.collectionVariables.set('fileIndex', '0'); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /orders/{id}/accept · Accept an order (within 48 hours of booking)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "accept"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Moves the order to `awaiting_payment`: the brand has 48 hours (`payBy`) to pay the balance, after which the delivery clock starts. If the booking already covered the total, the order goes straight to `in_progress`.\n\nAccess: Creator"
+          }
+        },
+        {
+          "name": "POST /orders/{id}/decline · Decline an order, before or after accepting it",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/decline",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "decline"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Allowed until the first draft. Before the brand has paid the balance, everything paid (the booking amount) is refunded. After, everything paid is refunded except the platform fee.\n\nAccess: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Fully booked this month\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /orders/{id}/drafts · Submit a draft for the brand to review",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/drafts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "drafts"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Uploaded files (`uploadIds` from POST /orders/{id}/uploads, after the upload finished), a link (Google Drive, Dropbox, WeTransfer...), or both. The brand has 72 hours to review it, after which it is approved automatically.\n\nAccess: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"uploadIds\": [\n    \"{{uploadId}}\"\n  ],\n  \"url\": \"https://drive.google.com/file/d/your-draft\",\n  \"note\": \"First cut, 32 seconds\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /orders/{id}/live · Share the live Instagram post and complete the order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "live"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "After the brand approves the draft. Only for services posted on Instagram (`service.requiresPosting`).\n\nAccess: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://www.instagram.com/reel/XXXXXXXXXXX/\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /orders/{id}/pay · Start paying the balance of an accepted order",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "pay"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "For orders in `awaiting_payment`, before `payBy`. Creates (or returns the open) Razorpay order for `balancePaise`; open Razorpay Checkout with it, then confirm with POST /checkout/{payment.id}/verify (or /mock-pay with the mock gateway). Unpaid by `payBy`, the order is cancelled and the booking amount kept.\n\nAccess: Buyer"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.payment) pm.collectionVariables.set('checkoutId', body.payment.id);",
+                  "if (body.gateway) pm.collectionVariables.set('razorpayOrderId', body.gateway.orderId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /orders/{id}/approve · Approve the latest draft",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "approve"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Services posted on Instagram move to `approved` (the creator has 72 hours to post); others are completed.\n\nAccess: Buyer"
+          }
+        },
+        {
+          "name": "POST /orders/{id}/request-revision · Ask for changes to the latest draft",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/request-revision",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "request-revision"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Uses one of the service's included revisions. The creator gets at least 72 hours, even past the delivery date.\n\nAccess: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"feedback\": \"Please show the hood in the first three seconds.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /orders/{id}/cancel · Cancel an order (before paying the balance, or once the creator is late)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Before the creator accepts, the booking amount is refunded in full. After the creator accepts and before the balance is paid, the booking amount is kept. Once the creator misses the delivery or posting date, everything paid is refunded except the platform fee. Brands see only the amount: a late order carries `lateCancelRefundPaise`.\n\nAccess: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"The creator missed our launch date\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payments",
+      "description": "Razorpay webhooks",
+      "item": [
+        {
+          "name": "POST /payments/razorpay/webhook · Razorpay webhook",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payments/razorpay/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payments",
+                "razorpay",
+                "webhook"
+              ]
+            },
+            "description": "Called by Razorpay with an `X-Razorpay-Signature` header (HMAC-SHA256 of the raw body with `RAZORPAY_WEBHOOK_SECRET`). Handles `payment.captured` and `order.paid` (creates the orders, or starts the work for a balance, if the browser did not), `payment.failed`, `refund.processed` and `refund.failed`. Every event is idempotent.\n\nAccess: Razorpay (signed webhook)",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payouts",
+      "description": "A creator's bank details and earnings",
+      "item": [
+        {
+          "name": "GET /payouts/account · Where the creator is paid (masked)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payouts/account",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payouts",
+                "account"
+              ]
+            },
+            "description": "Access: Creator"
+          }
+        },
+        {
+          "name": "PUT /payouts/account · Save bank account details for payouts",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/payouts/account",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payouts",
+                "account"
+              ]
+            },
+            "description": "Bank accounts only (UPI is not accepted for now). The account number is stored encrypted and only ever shown in full to admins making a payout. Saving replaces any earlier details, including old UPI details.\n\nAccess: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"bank\",\n  \"accountHolderName\": \"Priya Sharma\",\n  \"accountNumber\": \"50100012345678\",\n  \"ifsc\": \"HDFC0001234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /payouts/earnings · The creator's earnings and payouts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/payouts/earnings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "payouts",
+                "earnings"
+              ]
+            },
+            "description": "Access: Creator"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "description": "In-app notifications for brands and creators. The same events are also sent by email and SMS when the user has an address and a provider is configured (MESSAGING_PROVIDER)",
+      "item": [
+        {
+          "name": "GET /notifications · The signed-in user's notifications, newest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "unread",
+                  "value": "true",
+                  "disabled": true,
+                  "description": "`true` \\\\| `false`"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Brand or creator"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0]) pm.collectionVariables.set('notificationId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /notifications/unread-count · Unread notifications (for the bell badge)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/unread-count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "unread-count"
+              ]
+            },
+            "description": "Access: Brand or creator"
+          }
+        },
+        {
+          "name": "POST /notifications/read-all · Mark every notification read",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/read-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "read-all"
+              ]
+            },
+            "description": "Access: Brand or creator"
+          }
+        },
+        {
+          "name": "POST /notifications/{id}/read · Mark one notification read",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/:id/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                ":id",
+                "read"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{notificationId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Brand or creator"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Draft uploads",
+      "description": "Creators upload draft files straight to storage (AWS S3, or local disk in development) with short-lived signed URLs, then attach them to a draft",
+      "item": [
+        {
+          "name": "POST /orders/{id}/uploads · Start uploading a draft file",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/uploads",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "uploads"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Returns a signed URL valid for an hour. PUT the file's bytes to `target.url` with `target.headers` (the exact Content-Type, and the declared size), then send `upload.id` in POST /orders/{id}/drafts within 24 hours; unused uploads are deleted. MP4, MOV or WebM videos up to 500 MB; JPG, PNG or WebP images up to 25 MB.\n\nAccess: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fileName\": \"reel-draft.mp4\",\n  \"contentType\": \"video/mp4\",\n  \"sizeBytes\": 1048576\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.upload) pm.collectionVariables.set('uploadId', body.upload.id);",
+                  "// PUT the file to body.target.url (Postman: Body > binary) with the Content-Type in body.target.headers"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /orders/{id}/drafts/{draftId}/files/{index} · A 15-minute link to a draft file",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/drafts/:draftId/files/:index",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "drafts",
+                ":draftId",
+                "files",
+                ":index"
+              ],
+              "query": [
+                {
+                  "key": "download",
+                  "value": "true",
+                  "disabled": true,
+                  "description": "`true` \\\\| `false`"
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                },
+                {
+                  "key": "draftId",
+                  "value": "{{draftId}}",
+                  "description": ""
+                },
+                {
+                  "key": "index",
+                  "value": "{{fileIndex}}",
+                  "description": "`index` from `drafts[].files[]`"
+                }
+              ]
+            },
+            "description": "For the order's brand and creator. Opens in the browser (videos play inline) unless `download=true`.\n\nAccess: Brand or creator of the order"
+          }
+        },
+        {
+          "name": "GET /uploads/local/{key} · Development storage: serve a file",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/uploads/local/:key",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "uploads",
+                "local",
+                ":key"
+              ],
+              "variable": [
+                {
+                  "key": "key",
+                  "value": "{{uploadKey}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Only with STORAGE_PROVIDER=local. Use the URL from the draft file link exactly as given.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "PUT /uploads/local/{key} · Development storage: receive an upload",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/uploads/local/:key",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "uploads",
+                "local",
+                ":key"
+              ],
+              "variable": [
+                {
+                  "key": "key",
+                  "value": "{{uploadKey}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Only with STORAGE_PROVIDER=local. Stands in for an S3 presigned URL: use the URL from POST /orders/{id}/uploads exactly as given. With S3 the browser uploads to S3 instead.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Disputes",
+      "description": "The brand or creator raises a problem with an order; the order is paused until an admin resolves it",
+      "item": [
+        {
+          "name": "GET /orders/{id}/dispute · The order's latest dispute",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/dispute",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "dispute"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Brand or creator of the order"
+          }
+        },
+        {
+          "name": "POST /orders/{id}/dispute · Open a dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/dispute",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "dispute"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "While work is under way (in progress, draft in review, revision requested, approved), or within 7 days of completion before the creator is paid. The order is paused: no actions, deadlines, auto-approval or payout until an admin resolves it. The other side is notified.\n\nAccess: Brand or creator of the order",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"not_delivered\",\n  \"description\": \"The draft was due three days ago and the creator has not replied to messages.\",\n  \"links\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /orders/{id}/dispute/messages · Add to the open dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/dispute/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "dispute",
+                "messages"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Brand or creator of the order",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Here is the chat history with the creator.\",\n  \"links\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reviews",
+      "description": "Brands rate creators after an order is completed",
+      "item": [
+        {
+          "name": "POST /orders/{id}/review · Rate the creator",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/orders/:id/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orders",
+                ":id",
+                "review"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Once per completed order, within 30 days of completion. Updates the creator's average rating.\n\nAccess: Brand",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5,\n  \"comment\": \"Great reel, delivered early.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Receipts",
+      "description": "Payment receipts for brands (not tax invoices; GST is not charged)",
+      "item": [
+        {
+          "name": "GET /receipts/{paymentId} · A receipt for one of the brand's payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/receipts/:paymentId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "receipts",
+                ":paymentId"
+              ],
+              "variable": [
+                {
+                  "key": "paymentId",
+                  "value": "{{checkoutId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "`paymentId` and `balancePaymentId` come from the order. Booking receipts list every order in the checkout.\n\nAccess: Brand"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Campaigns",
+      "description": "Brands post a requirement; once an admin approves it, listed creators apply with their own price and a pitch, and the brand hires one or more of them (a booking payment that creates an already accepted order)",
+      "item": [
+        {
+          "name": "POST /campaigns · Post a requirement (brand)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns"
+              ]
+            },
+            "description": "The post waits for an admin to approve it (`pending_review`) before creators can see it. Up to 20 posts waiting for review or open per brand.\n\nAccess: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Monsoon jacket launch reel\",\n  \"categoryId\": \"{{categoryId}}\",\n  \"description\": \"A 30-second outdoor Reel showing our new monsoon jacket in the rain. Tag @ourbrand and mention free shipping.\",\n  \"links\": [\n    \"https://example.com/monsoon-jacket\"\n  ],\n  \"nicheIds\": [\n    \"{{nicheId}}\"\n  ],\n  \"city\": \"Mumbai\",\n  \"languages\": [\n    \"Hindi\",\n    \"English\"\n  ],\n  \"budgetMinPaise\": 500000,\n  \"budgetMaxPaise\": 1500000,\n  \"applyBy\": \"2030-01-31T18:30:00.000Z\",\n  \"creatorsNeeded\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.campaign) pm.collectionVariables.set('campaignId', body.campaign.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /campaigns/mine · The brand's posts, newest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/mine",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "mine"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending_review",
+                  "disabled": true,
+                  "description": "`pending_review` \\\\| `open` \\\\| `rejected` \\\\| `closed`"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Buyer"
+          }
+        },
+        {
+          "name": "GET /campaigns/mine/{id} · One of the brand's posts with its applications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/mine/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "mine",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{campaignId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Each application's `pricePaise` is what the brand would pay (the platform fee is built in and never shown). Withdrawn applications are left out.\n\nAccess: Buyer"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.applications && body.applications[0]) pm.collectionVariables.set('applicationId', body.applications[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT /campaigns/mine/{id} · Edit a post waiting for review or not approved",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/mine/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "mine",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{campaignId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "The post goes back to `pending_review`. Approved posts cannot be edited; close them and post again.\n\nAccess: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Monsoon jacket launch reel\",\n  \"categoryId\": \"{{categoryId}}\",\n  \"description\": \"A 30-second outdoor Reel showing our new monsoon jacket in the rain. Tag @ourbrand and mention free shipping.\",\n  \"applyBy\": \"2030-01-31T18:30:00.000Z\",\n  \"creatorsNeeded\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /campaigns/mine/{id}/close · Close a post (no more applications or hires)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/mine/:id/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "mine",
+                ":id",
+                "close"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{campaignId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Buyer"
+          }
+        },
+        {
+          "name": "PATCH /campaigns/applications/{id} · Shortlist or pass on an application (brand)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/applications/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "applications",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{applicationId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"shortlisted\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /campaigns/applications/{id}/hire · Hire a creator (starts the booking payment)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/applications/:id/hire",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "applications",
+                ":id",
+                "hire"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{applicationId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Returns a checkout session for the booking amount, like POST /checkout; finish it with POST /checkout/{paymentId}/verify. Once paid, the order is created already accepted by the creator (`awaiting_payment` for the balance, or `in_progress` if the booking covered everything), the application becomes `hired`, and the post closes when every place is filled. Asking again resumes the same payment.\n\nAccess: Buyer"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.payment) pm.collectionVariables.set('checkoutId', body.payment.id);",
+                  "if (body.gateway) pm.collectionVariables.set('razorpayOrderId', body.gateway.orderId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /campaigns/open · Open brand posts (listed creators)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/open",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "open"
+              ],
+              "query": [
+                {
+                  "key": "category",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Category slug"
+                },
+                {
+                  "key": "niche",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Niche slug"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Words in the title"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Approved posts still taking applications, newest first. `budget` is in creator prices (what the creator would earn). Creators who are not listed get 403 CREATOR_NOT_LISTED.\n\nAccess: Creator"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0]) pm.collectionVariables.set('campaignId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /campaigns/open/{id} · One brand post (open, or one the creator applied to)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/open/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "open",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{campaignId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Creator"
+          }
+        },
+        {
+          "name": "POST /campaigns/open/{id}/applications · Apply to a post with a quote and pitch",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/open/:id/applications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "open",
+                ":id",
+                "applications"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{campaignId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "One application per creator and post; a withdrawn application can be sent again.\n\nAccess: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pricePaise\": 800000,\n  \"deliveryDays\": 5,\n  \"revisionsIncluded\": 1,\n  \"pitch\": \"I shoot rainy-day fashion Reels every week for 50k followers in Mumbai.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.application) pm.collectionVariables.set('applicationId', body.application.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /campaigns/my-applications · The creator's applications, latest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/my-applications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "my-applications"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Creator"
+          }
+        },
+        {
+          "name": "PUT /campaigns/my-applications/{id} · Change a quote or pitch (before the brand acts on it)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/my-applications/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "my-applications",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{applicationId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Creator",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pricePaise\": 750000,\n  \"deliveryDays\": 5,\n  \"revisionsIncluded\": 1,\n  \"pitch\": \"I shoot rainy-day fashion Reels every week for 50k followers in Mumbai.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /campaigns/my-applications/{id}/withdraw · Withdraw an application (before being hired)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/campaigns/my-applications/:id/withdraw",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "campaigns",
+                "my-applications",
+                ":id",
+                "withdraw"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{applicationId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Creator"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin creators",
+      "item": [
+        {
+          "name": "GET /admin/creators · Creators with verification, profile review and Instagram status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/creators",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "creators"
+              ],
+              "query": [
+                {
+                  "key": "verification",
+                  "value": "unverified",
+                  "disabled": true,
+                  "description": "`unverified` \\\\| `pending` \\\\| `approved` \\\\| `rejected`"
+                },
+                {
+                  "key": "instagram",
+                  "value": "active",
+                  "disabled": true,
+                  "description": "`active` \\\\| `revoked` \\\\| `expired` \\\\| `disconnected` \\\\| `none`"
+                },
+                {
+                  "key": "profile",
+                  "value": "draft",
+                  "disabled": true,
+                  "description": "Profile review status"
+                },
+                {
+                  "key": "changed",
+                  "value": "true",
+                  "disabled": true,
+                  "description": "Only approved profiles edited since approval"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Name, email, phone digits or Instagram handle"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Creators waiting on an admin (pending verification or submitted profile) come first, oldest first.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0] && !pm.collectionVariables.get('creatorUserId')) pm.collectionVariables.set('creatorUserId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/creators/{id} · Creator detail (profile, niches, services, completion, visibility, Instagram data, recent posts, history)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/creators/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "creators",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{creatorUserId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH /admin/creators/{id}/verification · Approve or reject a creator's verification",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/creators/:id/verification",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "creators",
+                ":id",
+                "verification"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{creatorUserId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Rejecting needs a reason (shown to the creator). Approving an Instagram-based request needs an active connection. Audit-logged.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"approve\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "PATCH /admin/creators/{id}/status · Moderate the creator profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/creators/:id/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "creators",
+                ":id",
+                "status"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{creatorUserId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "approve (from submitted or suspended, or from approved when edited since approval; needs approved Instagram verification and a complete profile), request_changes (from submitted or approved), reject (from submitted), suspend (from approved). Every action except approve needs a reason, which the creator sees. Audit-logged.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"approve\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin catalog",
+      "item": [
+        {
+          "name": "GET /admin/catalog · All niches and service categories, including inactive ones",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/catalog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "catalog"
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.niches && body.niches[0] && !pm.collectionVariables.get('adminNicheId')) pm.collectionVariables.set('adminNicheId', body.niches[0].id);",
+                  "if (body.serviceCategories && body.serviceCategories[0] && !pm.collectionVariables.get('adminCategoryId')) pm.collectionVariables.set('adminCategoryId', body.serviceCategories[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /admin/catalog/niches · Add a niche",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/catalog/niches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "catalog",
+                "niches"
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"cricket\",\n  \"name\": \"Cricket\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.niche) pm.collectionVariables.set('adminNicheId', body.niche.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /admin/catalog/niches/{id} · Rename, reorder or (de)activate a niche",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/catalog/niches/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "catalog",
+                "niches",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{adminNicheId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /admin/catalog/service-categories · Add a service category with price limits in paise",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/catalog/service-categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "catalog",
+                "service-categories"
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"youtube-short\",\n  \"name\": \"YouTube Short\",\n  \"description\": \"A short vertical video on YouTube\",\n  \"minPricePaise\": 50000,\n  \"maxPricePaise\": 50000000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.serviceCategory) pm.collectionVariables.set('adminCategoryId', body.serviceCategory.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /admin/catalog/service-categories/{id} · Update a service category (existing services keep their price until edited)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/catalog/service-categories/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "catalog",
+                "service-categories",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{adminCategoryId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"maxPricePaise\": 40000000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin orders",
+      "item": [
+        {
+          "name": "GET /admin/orders · All orders",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true,
+                  "description": "A status, or `active`, `completed`, `cancelled`"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Order number, or the brand's or creator's name, email or phone"
+                },
+                {
+                  "key": "late",
+                  "value": "true",
+                  "disabled": true,
+                  "description": "Only orders past the delivery or posting date"
+                },
+                {
+                  "key": "refund",
+                  "value": "pending",
+                  "disabled": true,
+                  "description": "Only refunds in this state"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0] && !pm.collectionVariables.get('orderId')) pm.collectionVariables.set('orderId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/orders/{id} · Order detail with contacts, payments and refund details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/orders/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "orders",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /admin/orders/{id}/drafts/{draftId}/files/{index} · A 15-minute link to a draft file",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/orders/:id/drafts/:draftId/files/:index",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "orders",
+                ":id",
+                "drafts",
+                ":draftId",
+                "files",
+                ":index"
+              ],
+              "query": [
+                {
+                  "key": "download",
+                  "value": "true",
+                  "disabled": true,
+                  "description": "`true` \\\\| `false`"
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                },
+                {
+                  "key": "draftId",
+                  "value": "{{draftId}}",
+                  "description": ""
+                },
+                {
+                  "key": "index",
+                  "value": "{{fileIndex}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /admin/orders/{id}/cancel · Cancel an order and choose the refund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/orders/:id/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "orders",
+                ":id",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "`policy`: before the balance is paid, refunds everything paid; after, everything except the platform fee. `full` refunds everything paid; `none` refunds nothing. Refunds come from the balance payment first, then from the booking payment.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Creator unreachable for 5 days\",\n  \"refund\": \"policy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /admin/orders/{id}/retry-refund · Retry refund parts that failed or never started",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/orders/:id/retry-refund",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "orders",
+                ":id",
+                "retry-refund"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{orderId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin settings",
+      "item": [
+        {
+          "name": "GET /admin/settings · Platform settings (platform fee, booking amount, receipt details)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "settings"
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH /admin/settings · Change the platform fee, booking amount or receipt details",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "settings"
+              ]
+            },
+            "description": "The fee and booking amount apply to new carts and checkouts; existing orders keep what they were booked with. The fee is built into the prices brands see and is never shown to them on its own. `business` is printed on receipts; an empty string clears a field. Send at least one field.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"platformFeeBps\": 1500,\n  \"bookingAmountPaise\": 50000,\n  \"business\": {\n    \"legalName\": \"Influenzaa\",\n    \"address\": \"Mumbai, Maharashtra\",\n    \"email\": \"billing@example.com\",\n    \"gstin\": \"\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin payouts",
+      "description": "Paying creators for completed orders (transfers are made outside Influenzaa and recorded here)",
+      "item": [
+        {
+          "name": "GET /admin/payouts/owed · Creators owed money for completed orders, largest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payouts/owed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payouts",
+                "owed"
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0]) pm.collectionVariables.set('payoutCreatorId', body.data[0].creator.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/payouts/owed/{creatorId} · What one creator is owed, with full payout details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payouts/owed/:creatorId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payouts",
+                "owed",
+                ":creatorId"
+              ],
+              "variable": [
+                {
+                  "key": "creatorId",
+                  "value": "{{payoutCreatorId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Includes the full bank account number, so every call is written to the audit log.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /admin/payouts · Payouts recorded so far",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payouts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payouts"
+              ],
+              "query": [
+                {
+                  "key": "creatorId",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /admin/payouts · Record a payout made to a creator",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payouts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payouts"
+              ]
+            },
+            "description": "Make the transfer first (bank or UPI), then record it with the reference. Marks the chosen completed orders as paid out; an order can be paid out only once.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"creatorId\": \"{{payoutCreatorId}}\",\n  \"orderIds\": [\n    \"{{orderId}}\"\n  ],\n  \"reference\": \"UTR123456789012\",\n  \"note\": \"Weekly payout\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin disputes",
+      "item": [
+        {
+          "name": "GET /admin/disputes · Disputes, open ones first (oldest first)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/disputes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "disputes"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "open",
+                  "disabled": true,
+                  "description": "`open` \\\\| `resolved`"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0]) pm.collectionVariables.set('disputeId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /admin/disputes/{id} · A dispute with the order and both sides' contact details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/disputes/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "disputes",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{disputeId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /admin/disputes/{id}/messages · Reply on a dispute (both sides see it, as Influenzaa support)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/disputes/:id/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "disputes",
+                ":id",
+                "messages"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{disputeId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Please share the draft within two days.\",\n  \"links\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /admin/disputes/{id}/resolve · Resolve a dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/disputes/:id/resolve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "disputes",
+                ":id",
+                "resolve"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{disputeId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "`continue`: the order resumes where it was, and a deadline that passed is extended (48 hours to deliver, 72 hours to review or post). `complete`: the order is completed and the creator is paid in full. `refund`: the order is cancelled and `refundPaise` (0 up to what the brand paid) is refunded; the rest is kept and the creator is not paid. Both sides are notified with the note.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"outcome\": \"continue\",\n  \"note\": \"The creator will deliver within two days.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin reviews",
+      "item": [
+        {
+          "name": "GET /admin/reviews · Reviews, newest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "reviews"
+              ],
+              "query": [
+                {
+                  "key": "hidden",
+                  "value": "true",
+                  "disabled": true,
+                  "description": "`true` \\\\| `false`"
+                },
+                {
+                  "key": "maxRating",
+                  "value": "",
+                  "disabled": true,
+                  "description": "e.g. 2 for 1 and 2 star reviews"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0]) pm.collectionVariables.set('reviewId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /admin/reviews/{id} · Hide or restore a review",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/reviews/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "reviews",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{reviewId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Hidden reviews are not public and do not count toward the creator's rating.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hidden\": true,\n  \"reason\": \"Contains personal contact details\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin campaigns",
+      "description": "Review brand posts before creators see them, and close posts",
+      "item": [
+        {
+          "name": "GET /admin/campaigns · Brand posts (waiting for review are oldest first)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/campaigns",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "campaigns"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending_review",
+                  "disabled": true,
+                  "description": "`pending_review` \\\\| `open` \\\\| `rejected` \\\\| `closed`"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /admin/campaigns/{id} · One post with every application (creator price and listed price)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/campaigns/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "campaigns",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{campaignId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /admin/campaigns/{id}/review · Approve or reject a post waiting for review",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/campaigns/:id/review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "campaigns",
+                ":id",
+                "review"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{campaignId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Approving makes the post visible to listed creators. The brand is told either way.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"approve\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /admin/campaigns/{id}/close · Close (remove) a post",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/campaigns/:id/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "campaigns",
+                ":id",
+                "close"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{campaignId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Orders already placed from the post are not affected.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Asks creators for contact details outside the platform.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Contact",
+      "description": "The website's contact page (public)",
+      "item": [
+        {
+          "name": "GET /contact · Business contact details and message topics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/contact",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contact"
+              ]
+            },
+            "description": "The legal name, address and email admins set under Commission (shown on the contact and legal pages), and the topics the contact form offers.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "POST /contact · Send a message to the team",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/contact",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "contact"
+              ]
+            },
+            "description": "No sign-in needed. Limited to 5 messages an hour per IP. The team is emailed at the business email when one is set. A filled `website` field (a honeypot) is answered with 201 but not stored.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Riya Shah\",\n  \"email\": \"riya@example.com\",\n  \"topic\": \"brand\",\n  \"message\": \"We want to book five food creators in Pune next month.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin contact messages",
+      "description": "Messages sent from the contact page",
+      "item": [
+        {
+          "name": "GET /admin/contact-messages · Contact messages, newest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/contact-messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "contact-messages"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "new",
+                  "disabled": true,
+                  "description": "`new` \\\\| `resolved`"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.data && body.data[0]) pm.collectionVariables.set('contactMessageId', body.data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PATCH /admin/contact-messages/{id} · Mark a message resolved, or reopen it",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/contact-messages/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "contact-messages",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{contactMessageId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"resolved\",\n  \"note\": \"Replied by email\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin reports",
+      "description": "Money and order reports in India time, CSV export and receipts",
+      "item": [
+        {
+          "name": "GET /admin/reports/summary · Money and orders in a date range",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/reports/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "reports",
+                "summary"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string"
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string"
+                }
+              ]
+            },
+            "description": "Days are in India time; both dates are included (up to 366 days; default the last 30 days). `collected`: booking and balance payments received. `refunded`: refunds processed. `revenue`: platform fees on orders completed plus what was kept from orders cancelled. `now` ignores the range.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /admin/reports/orders.csv · Orders placed in a date range, as CSV",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/reports/orders.csv",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "reports",
+                "orders.csv"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string"
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "disabled": true,
+                  "description": "string"
+                }
+              ]
+            },
+            "description": "One row per order (up to 10,000), amounts in rupees. UTF-8 with a byte-order mark for Excel.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /admin/reports/receipts/{paymentId} · Any payment's receipt",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/reports/receipts/:paymentId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "reports",
+                "receipts",
+                ":paymentId"
+              ],
+              "variable": [
+                {
+                  "key": "paymentId",
+                  "value": "{{checkoutId}}",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
