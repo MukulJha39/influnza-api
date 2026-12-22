@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { AppError } from '../../utils/AppError';
 import { UserModel, type UserDocument } from '../users/user.model';
-import { issueOtp, silentChallenge, verifyOtp, type OtpChallenge, type OtpTarget } from './otp.service';
+import { issueOtp, verifyOtp, type OtpChallenge, type OtpTarget } from './otp.service';
 import type { LoginInput, RegisterInput, VerifyOtpInput } from './auth.schemas';
 
 function targetOf(input: { phone?: string; email?: string }): OtpTarget {
@@ -55,14 +55,23 @@ export async function register(input: RegisterInput): Promise<OtpChallenge> {
 }
 
 /**
- * Sends a login code. To avoid revealing which numbers/emails are registered,
- * unknown or ineligible accounts get the same response without a code.
+ * Sends a login code. Unknown details are told to sign up first, and suspended
+ * accounts are told so, instead of waiting for a code that never arrives.
+ * Admin accounts sign in through the admin portal, so they count as unknown here.
  */
 export async function requestLogin(input: LoginInput): Promise<OtpChallenge> {
   const target = targetOf(input);
   const user = await findByTarget(target);
-  const eligible = user && (user.role === 'creator' || user.role === 'buyer') && user.status !== 'suspended';
-  if (!eligible) return silentChallenge(target, 'login');
+  if (!user || (user.role !== 'creator' && user.role !== 'buyer')) {
+    throw new AppError(
+      404,
+      'ACCOUNT_NOT_FOUND',
+      `No account uses this ${target.channel === 'sms' ? 'mobile number' : 'email'}. Please sign up first, then log in.`,
+    );
+  }
+  if (user.status === 'suspended') {
+    throw new AppError(403, 'ACCOUNT_SUSPENDED', 'This account has been suspended. Please contact support.');
+  }
   return issueOtp(user._id, target, 'login');
 }
 

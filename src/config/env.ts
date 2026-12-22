@@ -38,6 +38,18 @@ if (isProduction && otpProvider === 'console') {
   throw new Error('OTP_PROVIDER=console is not allowed in production; configure an SMS/email provider');
 }
 
+/**
+ * One fixed code for every login and sign-up during local development, so no
+ * one has to look for the printed code. Refused in production, ignored in tests.
+ */
+const otpDevStaticCode = (process.env.OTP_DEV_STATIC_CODE || '').trim();
+if (otpDevStaticCode && isProduction) {
+  throw new Error('OTP_DEV_STATIC_CODE is not allowed in production; remove it');
+}
+if (otpDevStaticCode && !/^\d{6}$/.test(otpDevStaticCode)) {
+  throw new Error('OTP_DEV_STATIC_CODE must be exactly 6 digits, e.g. 111111');
+}
+
 const instagramProvider = (process.env.INSTAGRAM_PROVIDER || (process.env.META_APP_ID ? 'meta' : 'mock')) as
   | 'meta'
   | 'mock';
@@ -108,6 +120,8 @@ const env = {
   otpMaxSendsPerHour: int(process.env.OTP_MAX_SENDS_PER_HOUR, 5),
   /** Return the OTP in API responses. Never enabled in production. */
   otpDevEcho: !isProduction && bool(process.env.OTP_DEV_ECHO, true),
+  /** Fixed code used instead of a random one. Development only. */
+  otpDevStaticCode: nodeEnv === 'development' && otpDevStaticCode ? otpDevStaticCode : undefined,
 
   /** API base URL as seen from the browser (used to build the OAuth callback). */
   apiBaseUrl: process.env.API_BASE_URL || `http://localhost:${int(process.env.PORT, 4000)}/api/v1`,

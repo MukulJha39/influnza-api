@@ -71,7 +71,7 @@ export async function issueOtp(
     { $set: { supersededAt: new Date(now) } },
   );
 
-  const code = randomOtp();
+  const code = env.otpDevStaticCode ?? randomOtp();
   await OtpModel.create({
     userId,
     identifier,

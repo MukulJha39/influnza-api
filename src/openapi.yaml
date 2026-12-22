@@ -131,8 +131,9 @@ paths:
       tags: [Auth]
       summary: Send a login code
       description: |
-        Always returns the same response shape. Unknown, suspended and admin accounts receive
-        no code, so the response does not reveal whether an account exists.
+        Sends a login code to a creator or buyer account. Details with no account (or an admin
+        account, which signs in through the admin portal) get `ACCOUNT_NOT_FOUND`, so the website
+        can ask the person to sign up first. Suspended accounts get `ACCOUNT_SUSPENDED`.
       requestBody:
         required: true
         content:
@@ -145,11 +146,17 @@ paths:
                 email: { type: string, format: email }
       responses:
         '200':
-          description: Code sent if the account exists
+          description: Code sent
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OtpChallengeResponse' }
         '400': { $ref: '#/components/responses/ValidationError' }
+        '403':
+          description: '`ACCOUNT_SUSPENDED`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '404':
+          description: '`ACCOUNT_NOT_FOUND`: no creator or buyer account uses these details; sign up first'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '429':
           description: '`OTP_RESEND_TOO_SOON`, `OTP_SEND_LIMIT` or `RATE_LIMITED`'
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }

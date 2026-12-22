@@ -222,7 +222,7 @@
                 "login"
               ]
             },
-            "description": "Always returns the same response shape. Unknown, suspended and admin accounts receive\nno code, so the response does not reveal whether an account exists.\n\nAccess: Public",
+            "description": "Sends a login code to a creator or buyer account. Details with no account (or an admin\naccount, which signs in through the admin portal) get `ACCOUNT_NOT_FOUND`, so the website\ncan ask the person to sign up first. Suspended accounts get `ACCOUNT_SUSPENDED`.\n\nAccess: Public",
             "auth": {
               "type": "noauth"
             },
