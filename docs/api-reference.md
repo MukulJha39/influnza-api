@@ -204,8 +204,9 @@ Request body (JSON):
 
 **Send a login code** · Access: Public
 
-Always returns the same response shape. Unknown, suspended and admin accounts receive
-no code, so the response does not reveal whether an account exists.
+Sends a login code to a creator or buyer account. Details with no account (or an admin
+account, which signs in through the admin portal) get `ACCOUNT_NOT_FOUND`, so the website
+can ask the person to sign up first. Suspended accounts get `ACCOUNT_SUSPENDED`.
 
 Request body (JSON):
 Exactly one of phone or email
@@ -223,8 +224,10 @@ Exactly one of phone or email
 
 | Status | Meaning |
 | --- | --- |
-| 200 | Code sent if the account exists |
+| 200 | Code sent |
 | 400 | `VALIDATION_ERROR` with per-field details |
+| 403 | `ACCOUNT_SUSPENDED` |
+| 404 | `ACCOUNT_NOT_FOUND`: no creator or buyer account uses these details; sign up first |
 | 429 | `OTP_RESEND_TOO_SOON`, `OTP_SEND_LIMIT` or `RATE_LIMITED` |
 
 ### POST /auth/verify-otp

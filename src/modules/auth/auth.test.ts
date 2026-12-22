@@ -188,19 +188,25 @@ describe('login', () => {
     assert.equal(res.body.user.role, 'creator');
   });
 
-  test('unknown numbers get the same response shape but no code', async () => {
-    const res = await api.post('/api/v1/auth/login').send({ phone: '9123456780' }).expect(200);
-    assert.equal(res.body.otp.channel, 'sms');
-    assert.equal(res.body.otp.devCode, undefined);
+  test('unknown numbers are asked to sign up first and get no code', async () => {
+    const res = await api.post('/api/v1/auth/login').send({ phone: '9123456780' }).expect(404);
+    assert.equal(res.body.error.code, 'ACCOUNT_NOT_FOUND');
+    assert.match(res.body.error.message, /mobile number.*sign up first/i);
     assert.equal(await OtpModel.countDocuments(), 0);
+  });
+
+  test('unknown emails are asked to sign up first', async () => {
+    const res = await api.post('/api/v1/auth/login').send({ email: 'nobody@example.com' }).expect(404);
+    assert.equal(res.body.error.code, 'ACCOUNT_NOT_FOUND');
+    assert.match(res.body.error.message, /email.*sign up first/i);
   });
 
   test('suspended users cannot log in', async () => {
     await registerAndVerify({ role: 'buyer', name: 'Bob', phone: PHONE });
     await UserModel.updateOne({ phone: E164 }, { status: 'suspended' });
     await ageOtps();
-    const res = await api.post('/api/v1/auth/login').send({ phone: PHONE }).expect(200);
-    assert.equal(res.body.otp.devCode, undefined);
+    const res = await api.post('/api/v1/auth/login').send({ phone: PHONE }).expect(403);
+    assert.equal(res.body.error.code, 'ACCOUNT_SUSPENDED');
   });
 });
 
