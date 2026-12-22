@@ -188,17 +188,21 @@ describe('login', () => {
     assert.equal(res.body.user.role, 'creator');
   });
 
-  test('unknown numbers are asked to sign up first and get no code', async () => {
-    const res = await api.post('/api/v1/auth/login').send({ phone: '9123456780' }).expect(404);
-    assert.equal(res.body.error.code, 'ACCOUNT_NOT_FOUND');
-    assert.match(res.body.error.message, /mobile number.*sign up first/i);
-    assert.equal(await OtpModel.countDocuments(), 0);
+  test('the login response looks the same for new and registered numbers', async () => {
+    await registerAndVerify({ role: 'creator', name: 'Asha', phone: PHONE });
+    await ageOtps();
+    const known = await api.post('/api/v1/auth/login').send({ phone: PHONE }).expect(200);
+    const unknown = await api.post('/api/v1/auth/login').send({ phone: '9123456780' }).expect(200);
+    assert.deepEqual(Object.keys(unknown.body.otp).sort(), Object.keys(known.body.otp).sort());
+    assert.equal(unknown.body.otp.purpose, 'login');
+    assert.equal(await UserModel.countDocuments({ phone: '+919123456780' }), 0, 'no account until sign-up is finished');
   });
 
-  test('unknown emails are asked to sign up first', async () => {
-    const res = await api.post('/api/v1/auth/login').send({ email: 'nobody@example.com' }).expect(404);
-    assert.equal(res.body.error.code, 'ACCOUNT_NOT_FOUND');
-    assert.match(res.body.error.message, /email.*sign up first/i);
+  test('admin accounts get no code on the website', async () => {
+    await UserModel.create({ role: 'admin', name: 'Ops', email: 'ops@influenzaa.test', status: 'active' });
+    const res = await api.post('/api/v1/auth/login').send({ email: 'ops@influenzaa.test' }).expect(200);
+    assert.equal(res.body.otp.devCode, undefined);
+    assert.equal(await OtpModel.countDocuments(), 0);
   });
 
   test('suspended users cannot log in', async () => {
@@ -207,6 +211,115 @@ describe('login', () => {
     await ageOtps();
     const res = await api.post('/api/v1/auth/login').send({ phone: PHONE }).expect(403);
     assert.equal(res.body.error.code, 'ACCOUNT_SUSPENDED');
+  });
+});
+
+/** Login with new details, verify the code and return the sign-up pass. */
+async function startSignupViaLogin(contact: { phone?: string; email?: string }) {
+  const login = await api.post('/api/v1/auth/login').send(contact).expect(200);
+  const res = await api
+    .post('/api/v1/auth/verify-otp')
+    .send({ ...contact, purpose: 'login', code: login.body.otp.devCode })
+    .expect(200);
+  return res;
+}
+
+describe('sign-up through login', () => {
+  test('a new number verifies, chooses a role and gets a session', async () => {
+    const verified = await startSignupViaLogin({ phone: PHONE });
+    assert.equal(verified.body.user, undefined);
+    assert.equal(verified.body.accessToken, undefined);
+    assert.equal(getCookie(verified, 'inf_rt'), undefined, 'no session before sign-up is finished');
+    assert.equal(verified.body.signup.channel, 'sms');
+    assert.equal(verified.body.signup.destination, '+91******3210');
+    assert.ok(verified.body.signup.signupToken);
+    assert.equal(await UserModel.countDocuments(), 0);
+
+    const res = await api
+      .post('/api/v1/auth/complete-signup')
+      .send({ signupToken: verified.body.signup.signupToken, role: 'creator', name: 'Asha Rao' })
+      .expect(201);
+    assert.equal(res.body.user.role, 'creator');
+    assert.equal(res.body.user.status, 'active');
+    assert.equal(res.body.user.phone, E164);
+    assert.ok(res.body.user.phoneVerifiedAt);
+    assert.ok(res.body.accessToken);
+    assert.ok(getCookie(res, 'inf_rt'));
+
+    const me = await api.get('/api/v1/auth/me').set('Authorization', `Bearer ${res.body.accessToken}`).expect(200);
+    assert.equal(me.body.user.name, 'Asha Rao');
+  });
+
+  test('a new email signs up as a brand, then logs in normally', async () => {
+    const verified = await startSignupViaLogin({ email: 'cafe@example.com' });
+    await api
+      .post('/api/v1/auth/complete-signup')
+      .send({ signupToken: verified.body.signup.signupToken, role: 'buyer', name: 'Café Bliss' })
+      .expect(201);
+
+    await ageOtps();
+    const login = await api.post('/api/v1/auth/login').send({ email: 'cafe@example.com' }).expect(200);
+    const res = await api
+      .post('/api/v1/auth/verify-otp')
+      .send({ email: 'cafe@example.com', purpose: 'login', code: login.body.otp.devCode })
+      .expect(200);
+    assert.equal(res.body.user.role, 'buyer');
+    assert.ok(res.body.user.emailVerifiedAt);
+  });
+
+  test('the sign-up pass cannot create a second account', async () => {
+    const verified = await startSignupViaLogin({ phone: PHONE });
+    const body = { signupToken: verified.body.signup.signupToken, role: 'buyer', name: 'Bob' };
+    await api.post('/api/v1/auth/complete-signup').send(body).expect(201);
+    const again = await api.post('/api/v1/auth/complete-signup').send({ ...body, role: 'creator' }).expect(409);
+    assert.equal(again.body.error.code, 'ACCOUNT_EXISTS');
+    assert.equal(await UserModel.countDocuments(), 1);
+  });
+
+  test('a code verified after the account was created signs in instead', async () => {
+    const login = await api.post('/api/v1/auth/login').send({ phone: PHONE }).expect(200);
+    await UserModel.create({ role: 'buyer', name: 'Bob', phone: E164, status: 'active' });
+    const res = await api
+      .post('/api/v1/auth/verify-otp')
+      .send({ phone: PHONE, purpose: 'login', code: login.body.otp.devCode })
+      .expect(200);
+    assert.equal(res.body.user.role, 'buyer');
+    assert.equal(res.body.signup, undefined);
+  });
+
+  test('an unverified sign-up from the register form can be finished', async () => {
+    await api.post('/api/v1/auth/register').send({ role: 'creator', name: 'Asha', phone: PHONE }).expect(201);
+    await ageOtps();
+    const login = await api.post('/api/v1/auth/login').send({ phone: PHONE }).expect(200);
+    const res = await api
+      .post('/api/v1/auth/verify-otp')
+      .send({ phone: PHONE, purpose: 'login', code: login.body.otp.devCode })
+      .expect(200);
+    assert.equal(res.body.user.status, 'active');
+  });
+
+  test('rejects forged, expired and wrong-kind sign-up passes', async () => {
+    const verified = await startSignupViaLogin({ phone: PHONE });
+    const token: string = verified.body.signup.signupToken;
+    const [head, payload, sig] = token.split('.');
+    const forged = `${head}.${payload}.${sig.slice(0, -2)}${sig.endsWith('AA') ? 'BB' : 'AA'}`;
+    const accessToken = signAccessToken('000000000000000000000000', 'buyer', 'web');
+    for (const signupToken of [forged, accessToken, 'not-a-token']) {
+      const res = await api
+        .post('/api/v1/auth/complete-signup')
+        .send({ signupToken, role: 'buyer', name: 'Bob' })
+        .expect(401);
+      assert.equal(res.body.error.code, 'SIGNUP_SESSION_INVALID');
+    }
+    assert.equal(await UserModel.countDocuments(), 0);
+  });
+
+  test('validates the role and name', async () => {
+    const verified = await startSignupViaLogin({ phone: PHONE });
+    const signupToken = verified.body.signup.signupToken;
+    await api.post('/api/v1/auth/complete-signup').send({ signupToken, role: 'admin', name: 'Bob' }).expect(400);
+    await api.post('/api/v1/auth/complete-signup').send({ signupToken, role: 'buyer', name: '' }).expect(400);
+    assert.equal(await UserModel.countDocuments(), 0);
   });
 });
 

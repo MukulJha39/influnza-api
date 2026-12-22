@@ -20,9 +20,9 @@ test('admin login is rate limited per IP', async () => {
 });
 
 test('OTP sending is rate limited per IP', async () => {
-  // Unknown numbers send nothing (404) but still count, so the limit also slows account lookups
+  // New numbers get a sign-up code, and every send counts against the limit
   for (let i = 0; i < 10; i++) {
-    await request(app).post('/api/v1/auth/login').send({ phone: `91234567${String(i).padStart(2, '0')}` }).expect(404);
+    await request(app).post('/api/v1/auth/login').send({ phone: `91234567${String(i).padStart(2, '0')}` }).expect(200);
   }
   const limited = await request(app).post('/api/v1/auth/login').send({ phone: '9123456799' }).expect(429);
   assert.equal(limited.body.error.code, 'RATE_LIMITED');

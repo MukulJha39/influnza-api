@@ -1,8 +1,17 @@
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import env from '../../config/env';
 import { AppError } from '../../utils/AppError';
 import { UserModel, type UserDocument } from '../users/user.model';
-import { issueOtp, verifyOtp, type OtpChallenge, type OtpTarget } from './otp.service';
-import type { LoginInput, RegisterInput, VerifyOtpInput } from './auth.schemas';
+import {
+  issueOtp,
+  maskDestination,
+  silentChallenge,
+  verifyOtp,
+  type OtpChallenge,
+  type OtpTarget,
+} from './otp.service';
+import type { CompleteSignupInput, LoginInput, RegisterInput, VerifyOtpInput } from './auth.schemas';
 
 function targetOf(input: { phone?: string; email?: string }): OtpTarget {
   return input.phone
@@ -55,33 +64,89 @@ export async function register(input: RegisterInput): Promise<OtpChallenge> {
 }
 
 /**
- * Sends a login code. Unknown details are told to sign up first, and suspended
- * accounts are told so, instead of waiting for a code that never arrives.
- * Admin accounts sign in through the admin portal, so they count as unknown here.
+ * Sends a login code. Details with no account get a code too: verifying it
+ * starts sign-up (see completeOtp and completeSignup). The response is the
+ * same either way, so it does not reveal which details are registered.
+ * Admin accounts sign in through the admin portal and get no code.
  */
 export async function requestLogin(input: LoginInput): Promise<OtpChallenge> {
   const target = targetOf(input);
   const user = await findByTarget(target);
-  if (!user || (user.role !== 'creator' && user.role !== 'buyer')) {
-    throw new AppError(
-      404,
-      'ACCOUNT_NOT_FOUND',
-      `No account uses this ${target.channel === 'sms' ? 'mobile number' : 'email'}. Please sign up first, then log in.`,
-    );
-  }
+  if (!user) return issueOtp(undefined, target, 'login');
+  if (user.role !== 'creator' && user.role !== 'buyer') return silentChallenge(target, 'login');
   if (user.status === 'suspended') {
     throw new AppError(403, 'ACCOUNT_SUSPENDED', 'This account has been suspended. Please contact support.');
   }
   return issueOtp(user._id, target, 'login');
 }
 
-/** Verifies a register/login code and returns the now-active user. */
-export async function completeOtp(input: VerifyOtpInput): Promise<UserDocument> {
+/** Proof that a phone/email was verified, used to finish sign-up. */
+export interface SignupPass {
+  signupToken: string;
+  expiresInSeconds: number;
+  channel: OtpTarget['channel'];
+  destination: string;
+}
+
+const SIGNUP_TOKEN_ISSUER = 'influenzaa-api';
+const SIGNUP_TOKEN_AUDIENCE = 'signup';
+const SIGNUP_TOKEN_TTL_SECONDS = 30 * 60;
+
+// Signed with OTP_SECRET, a different key from access tokens, so neither can stand in for the other.
+function issueSignupPass(target: OtpTarget): SignupPass {
+  const signupToken = jwt.sign({ ch: target.channel }, env.otpSecret, {
+    algorithm: 'HS256',
+    subject: target.identifier,
+    audience: SIGNUP_TOKEN_AUDIENCE,
+    issuer: SIGNUP_TOKEN_ISSUER,
+    expiresIn: SIGNUP_TOKEN_TTL_SECONDS,
+  });
+  return {
+    signupToken,
+    expiresInSeconds: SIGNUP_TOKEN_TTL_SECONDS,
+    channel: target.channel,
+    destination: maskDestination(target),
+  };
+}
+
+function readSignupPass(token: string): OtpTarget {
+  try {
+    const payload = jwt.verify(token, env.otpSecret, {
+      algorithms: ['HS256'],
+      audience: SIGNUP_TOKEN_AUDIENCE,
+      issuer: SIGNUP_TOKEN_ISSUER,
+    }) as jwt.JwtPayload;
+    if (typeof payload.sub !== 'string' || (payload.ch !== 'sms' && payload.ch !== 'email')) throw new Error('Malformed');
+    return { identifier: payload.sub, channel: payload.ch };
+  } catch {
+    throw new AppError(
+      401,
+      'SIGNUP_SESSION_INVALID',
+      'Your sign-up session has expired. Please enter your details again to get a new code.',
+    );
+  }
+}
+
+export type OtpResult = { kind: 'session'; user: UserDocument } | { kind: 'signup'; signup: SignupPass };
+
+/**
+ * Verifies a register/login code. An existing user is signed in. A login code
+ * for details with no account returns a sign-up pass instead, so the person
+ * can choose a role and finish with completeSignup.
+ */
+export async function completeOtp(input: VerifyOtpInput): Promise<OtpResult> {
   const target = targetOf(input);
   const userId = await verifyOtp(target.identifier, input.purpose, input.code);
 
-  const user = await UserModel.findById(userId);
-  if (!user) throw new AppError(400, 'OTP_INVALID', 'The code is incorrect or has expired');
+  // A code sent before an account existed: the account may have been created since.
+  const user = userId ? await UserModel.findById(userId) : await findByTarget(target);
+  if (!user) {
+    if (userId) throw new AppError(400, 'OTP_INVALID', 'The code is incorrect or has expired');
+    return { kind: 'signup', signup: issueSignupPass(target) };
+  }
+  if (user.role !== 'creator' && user.role !== 'buyer') {
+    throw new AppError(400, 'OTP_INVALID', 'The code is incorrect or has expired');
+  }
   if (user.status === 'suspended') {
     throw new AppError(403, 'ACCOUNT_SUSPENDED', 'This account has been suspended. Please contact support.');
   }
@@ -92,7 +157,46 @@ export async function completeOtp(input: VerifyOtpInput): Promise<UserDocument> 
   else user.emailVerifiedAt ??= now;
   user.lastLoginAt = now;
   await user.save();
-  return user;
+  return { kind: 'session', user };
+}
+
+/**
+ * Creates the account for a verified phone/email with the chosen role and
+ * details, and returns the now-active user.
+ */
+export async function completeSignup(input: CompleteSignupInput): Promise<UserDocument> {
+  const target = readSignupPass(input.signupToken);
+  const now = new Date();
+  const verified = target.channel === 'sms' ? { phoneVerifiedAt: now } : { emailVerifiedAt: now };
+  const accountExists = () =>
+    new AppError(
+      409,
+      'ACCOUNT_EXISTS',
+      `An account with this ${target.channel === 'sms' ? 'mobile number' : 'email'} already exists. Please log in.`,
+    );
+
+  const existing = await findByTarget(target);
+  if (existing) {
+    // Only an unverified sign-up from the older register flow can be taken over: these details are now verified.
+    if (existing.status !== 'pending') throw accountExists();
+    existing.set({ role: input.role, name: input.name, status: 'active', lastLoginAt: now, ...verified });
+    await existing.save();
+    return existing;
+  }
+
+  try {
+    return await UserModel.create({
+      role: input.role,
+      name: input.name,
+      status: 'active',
+      lastLoginAt: now,
+      ...verified,
+      ...(target.channel === 'sms' ? { phone: target.identifier } : { email: target.identifier }),
+    });
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) throw accountExists();
+    throw error;
+  }
 }
 
 // A valid bcrypt hash used to keep response timing equal for unknown emails.

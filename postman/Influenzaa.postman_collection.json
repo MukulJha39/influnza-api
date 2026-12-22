@@ -33,6 +33,10 @@
       "value": ""
     },
     {
+      "key": "signupToken",
+      "value": ""
+    },
+    {
       "key": "creatorUserId",
       "value": ""
     },
@@ -203,7 +207,7 @@
           ]
         },
         {
-          "name": "POST /auth/login · Send a login code",
+          "name": "POST /auth/login · Send a login code (also starts sign-up for new details)",
           "request": {
             "method": "POST",
             "header": [
@@ -222,7 +226,7 @@
                 "login"
               ]
             },
-            "description": "Sends a login code to a creator or buyer account. Details with no account (or an admin\naccount, which signs in through the admin portal) get `ACCOUNT_NOT_FOUND`, so the website\ncan ask the person to sign up first. Suspended accounts get `ACCOUNT_SUSPENDED`.\n\nAccess: Public",
+            "description": "The website's single entry point. Sends a code to the phone or email whether or not an\naccount exists, with the same response, so it does not reveal which details are registered.\nVerifying a code for details with no account returns a sign-up pass (see `/auth/verify-otp`).\nAdmin accounts sign in through the admin portal and get no code. Suspended accounts get\n`ACCOUNT_SUSPENDED`.\n\nAccess: Public",
             "auth": {
               "type": "noauth"
             },
@@ -250,7 +254,7 @@
           ]
         },
         {
-          "name": "POST /auth/verify-otp · Verify a code and start a session",
+          "name": "POST /auth/verify-otp · Verify a code and start a session, or start sign-up",
           "request": {
             "method": "POST",
             "header": [
@@ -269,13 +273,62 @@
                 "verify-otp"
               ]
             },
-            "description": "Sets the `inf_rt` refresh cookie. A code is valid for 5 minutes and 5 attempts, and can be used once.\n\nAccess: Public",
+            "description": "For an existing account: starts a session and sets the `inf_rt` refresh cookie.\nFor a login code sent to details with no account: returns `{ signup }` with a sign-up pass\nand no session. Ask for a role and details, then call `/auth/complete-signup`.\nA code is valid for 5 minutes and 5 attempts, and can be used once.\n\nAccess: Public",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
               "raw": "{\n  \"email\": \"{{creatorEmail}}\",\n  \"purpose\": \"register\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.accessToken) pm.collectionVariables.set('accessToken', body.accessToken);",
+                  "if (body.user && body.user.role === 'creator') pm.collectionVariables.set('creatorUserId', body.user.id);",
+                  "if (body.signup) pm.collectionVariables.set('signupToken', body.signup.signupToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/complete-signup · Finish sign-up with a role and details",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/complete-signup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "complete-signup"
+              ]
+            },
+            "description": "Creates the account for the phone or email verified in `/auth/verify-otp`, starts a session\nand sets the `inf_rt` refresh cookie. The sign-up pass lasts 30 minutes.\n\nAccess: Public",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"signupToken\": \"{{signupToken}}\",\n  \"role\": \"creator\",\n  \"name\": \"Test Creator\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

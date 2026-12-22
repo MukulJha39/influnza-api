@@ -36,6 +36,7 @@ const BODIES: Record<string, unknown> = {
   'POST /auth/register': { role: 'creator', name: 'Test Creator', email: '{{creatorEmail}}' },
   'POST /auth/login': { email: '{{creatorEmail}}' },
   'POST /auth/verify-otp': { email: '{{creatorEmail}}', purpose: 'register', code: '{{otpCode}}' },
+  'POST /auth/complete-signup': { signupToken: '{{signupToken}}', role: 'creator', name: 'Test Creator' },
   'POST /admin/auth/login': { email: '{{adminEmail}}', password: '{{adminPassword}}' },
   'POST /creators/me/manual-verification': {
     instagramHandle: '@your.handle',
@@ -217,6 +218,12 @@ const SCRIPTS: Record<string, string[]> = {
     'const body = pm.response.json();',
     "if (body.accessToken) pm.collectionVariables.set('accessToken', body.accessToken);",
     "if (body.user && body.user.role === 'creator') pm.collectionVariables.set('creatorUserId', body.user.id);",
+    "if (body.signup) pm.collectionVariables.set('signupToken', body.signup.signupToken);",
+  ],
+  'POST /auth/complete-signup': [
+    'const body = pm.response.json();',
+    "if (body.accessToken) pm.collectionVariables.set('accessToken', body.accessToken);",
+    "if (body.user && body.user.role === 'creator') pm.collectionVariables.set('creatorUserId', body.user.id);",
   ],
   'POST /auth/refresh': [
     'const body = pm.response.json();',
@@ -351,7 +358,7 @@ const SCRIPTS: Record<string, string[]> = {
 
 /** Values the scripts fill in; listed so they show up in Postman's Variables tab. */
 const RUNTIME_VARIABLES = [
-  'accessToken', 'adminToken', 'otpCode', 'creatorUserId', 'nicheId', 'categoryId', 'serviceId',
+  'accessToken', 'adminToken', 'otpCode', 'signupToken', 'creatorUserId', 'nicheId', 'categoryId', 'serviceId',
   'adminNicheId', 'adminCategoryId', 'deletionCode', 'listedCreatorId', 'listedServiceId', 'checkoutId',
   'razorpayOrderId', 'orderId', 'payoutCreatorId', 'uploadId', 'draftId', 'fileIndex', 'notificationId', 'disputeId',
   'reviewId', 'uploadKey', 'campaignId', 'applicationId', 'contactMessageId',
@@ -510,7 +517,7 @@ export function buildMarkdown(spec: Json): string {
   out.push('');
   out.push('Import `postman/Influenzaa.postman_collection.json` and `postman/Influenzaa.local.postman_environment.json`, then select the **Influenzaa local** environment and set `adminPassword`.');
   out.push('');
-  out.push('- **Website user:** run *Auth → POST /auth/register* (or *POST /auth/login*), then *POST /auth/verify-otp*. Locally `OTP_DEV_ECHO=true` returns the code, which the collection stores as `otpCode`. The access token is saved as `accessToken`.');
+  out.push('- **Website user:** run *Auth → POST /auth/register* (or *POST /auth/login*), then *POST /auth/verify-otp*. Locally `OTP_DEV_ECHO=true` returns the code, which the collection stores as `otpCode`. The access token is saved as `accessToken`. For a new phone or email, *POST /auth/login* then *POST /auth/verify-otp* (purpose `login`) returns a sign-up pass, saved as `signupToken`; finish with *POST /auth/complete-signup*.');
   out.push('- **Admin:** run *Admin auth → POST /admin/auth/login*. The token is saved as `adminToken` and used by every `/admin` request.');
   out.push('- Requests that create or list things save ids (`nicheId`, `categoryId`, `serviceId`, `creatorUserId`, ...) for the requests that follow. Run *Catalog → GET /catalog* before updating a profile or adding a service, and *Admin creators → GET /admin/creators* or *Admin catalog → GET /admin/catalog* before the admin requests that need an id.');
   out.push('- **Discovery** needs no sign-in. *Discovery → GET /discovery/creators* saves the first result as `listedCreatorId` for *GET /discovery/creators/{id}*. A creator appears only once approved; see `docs/discovery.md`.');

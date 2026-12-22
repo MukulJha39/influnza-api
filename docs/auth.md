@@ -15,9 +15,10 @@ Suspended accounts are rejected on the next API request, not only at the next lo
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| POST | `/auth/register` | – | Start sign-up, send registration code |
-| POST | `/auth/login` | – | Send login code |
-| POST | `/auth/verify-otp` | – | Verify code, start session (sets `inf_rt`) |
+| POST | `/auth/login` | – | Send a code (log in, or sign up for new details) |
+| POST | `/auth/verify-otp` | – | Verify code: start session (sets `inf_rt`), or return a sign-up pass |
+| POST | `/auth/complete-signup` | sign-up pass | Choose role and details, create account, start session |
+| POST | `/auth/register` | – | Older sign-up form: role and name first, then code |
 | POST | `/auth/refresh` | cookie | Rotate refresh cookie, new access token |
 | POST | `/auth/logout` | cookie | Revoke session |
 | GET | `/auth/me` | Bearer | Current user |
@@ -28,13 +29,27 @@ Suspended accounts are rejected on the next API request, not only at the next lo
 
 Full request and response schemas are in `api-reference.md`.
 
+## Website flow: one entry for log in and sign up
+
+1. `POST /auth/login` with a phone or email. A code is sent whether or not an account exists.
+2. `POST /auth/verify-otp` with `purpose: "login"`:
+   - existing account → `{ user, accessToken }`, signed in;
+   - no account → `{ signup: { signupToken, expiresInSeconds, channel, destination } }`, no session yet.
+3. New people choose **creator** or **brand** (`buyer`) and enter their details, then
+   `POST /auth/complete-signup` `{ signupToken, role, name }` → `201 { user, accessToken }`.
+
+The sign-up pass is a 30-minute JWT signed with `OTP_SECRET` (`aud=signup`), so it can't be used as
+an access token or the reverse. No account is created until step 3, so abandoned sign-ups leave
+nothing behind. A pass for details that already have an active account gets `ACCOUNT_EXISTS`.
+
 ## OTP rules
 
 - 6 digits, valid for 5 minutes and 5 wrong attempts, single use.
 - Only the newest code for a phone/email and purpose is valid.
 - 60 seconds between sends; at most 5 sends per phone/email per hour.
 - Codes are stored as an HMAC (`OTP_SECRET`), never in plain text.
-- `/auth/login` returns the same response whether or not the account exists, so it can't be used to check which numbers are registered.
+- `/auth/login` returns the same response whether or not the account exists, so it can't be used to check which numbers are registered. New details get a real code, which starts sign-up.
+- `OTP_DEV_STATIC_CODE` (development only) makes every code a fixed value such as `111111`.
 
 ## Sessions
 
@@ -47,7 +62,7 @@ Full request and response schemas are in `api-reference.md`.
 | Route | Limit |
 | --- | --- |
 | register / login (OTP send) | 10 / 15 min |
-| verify-otp | 30 / 15 min |
+| verify-otp, complete-signup | 30 / 15 min |
 | admin login | 10 / 15 min |
 | refresh / logout | 60 / min |
 
@@ -58,7 +73,7 @@ Full request and response schemas are in `api-reference.md`.
 
 ## Error codes
 
-`VALIDATION_ERROR`, `ACCOUNT_EXISTS`, `OTP_INVALID`, `OTP_EXPIRED`, `OTP_TOO_MANY_ATTEMPTS`,
+`VALIDATION_ERROR`, `ACCOUNT_EXISTS`, `SIGNUP_SESSION_INVALID`, `OTP_INVALID`, `OTP_EXPIRED`, `OTP_TOO_MANY_ATTEMPTS`,
 `OTP_RESEND_TOO_SOON`, `OTP_SEND_LIMIT`, `ACCOUNT_SUSPENDED`, `ACCOUNT_INACTIVE`, `UNAUTHORIZED`,
 `TOKEN_INVALID`, `FORBIDDEN`, `INVALID_CREDENTIALS`, `REFRESH_MISSING`, `REFRESH_INVALID`,
 `REFRESH_EXPIRED`, `REFRESH_REVOKED`, `REFRESH_REUSED`, `RATE_LIMITED`.
