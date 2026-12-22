@@ -38,6 +38,13 @@ export const verifyOtpSchema = z
     path: ['phone'],
   });
 
+/** Finishes sign-up after a login code was verified for details with no account. */
+export const completeSignupSchema = z.object({
+  signupToken: z.string().trim().min(1, 'The sign-up session is missing').max(2000),
+  role: z.enum(['creator', 'buyer']),
+  name: nameSchema,
+});
+
 export const adminLoginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, 'Enter your password').max(200),
@@ -46,3 +53,4 @@ export const adminLoginSchema = z.object({
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type VerifyOtpInput = z.infer<typeof verifyOtpSchema>;
+export type CompleteSignupInput = z.infer<typeof completeSignupSchema>;

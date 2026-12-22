@@ -39,7 +39,7 @@ export function silentChallenge(target: OtpTarget, purpose: OtpPurpose): OtpChal
 }
 
 export async function issueOtp(
-  userId: Types.ObjectId,
+  userId: Types.ObjectId | undefined,
   target: OtpTarget,
   purpose: OtpPurpose,
 ): Promise<OtpChallenge> {
@@ -73,7 +73,7 @@ export async function issueOtp(
 
   const code = env.otpDevStaticCode ?? randomOtp();
   await OtpModel.create({
-    userId,
+    ...(userId ? { userId } : {}),
     identifier,
     channel: target.channel,
     purpose,
@@ -106,9 +106,14 @@ const invalidCode = (attemptsRemaining?: number) =>
 
 /**
  * Verifies and consumes the active code. Returns the user id the code was
- * issued for. Each code can be consumed exactly once.
+ * issued for, or null for a code sent to details with no account yet.
+ * Each code can be consumed exactly once.
  */
-export async function verifyOtp(identifier: string, purpose: OtpPurpose, code: string): Promise<Types.ObjectId> {
+export async function verifyOtp(
+  identifier: string,
+  purpose: OtpPurpose,
+  code: string,
+): Promise<Types.ObjectId | null> {
   const otp = await OtpModel.findOne({ identifier, purpose, consumedAt: null, supersededAt: null }).sort({
     createdAt: -1,
   });
@@ -141,5 +146,5 @@ export async function verifyOtp(identifier: string, purpose: OtpPurpose, code: s
   ).lean();
   if (!consumed) throw invalidCode();
 
-  return otp.userId;
+  return otp.userId ?? null;
 }

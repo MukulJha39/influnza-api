@@ -4,8 +4,8 @@ import { otpSendLimiter, otpVerifyLimiter, sessionLimiter } from '../../middlewa
 import { AppError } from '../../utils/AppError';
 import { parse } from '../../utils/validation';
 import { UserModel } from '../users/user.model';
-import { loginSchema, registerSchema, verifyOtpSchema } from './auth.schemas';
-import { completeOtp, register, requestLogin } from './auth.service';
+import { completeSignupSchema, loginSchema, registerSchema, verifyOtpSchema } from './auth.schemas';
+import { completeOtp, completeSignup, register, requestLogin } from './auth.service';
 import { endSession, rotateSession, startSession } from './token.service';
 
 const router = Router();
@@ -17,19 +17,34 @@ router.post('/register', otpSendLimiter, async (req, res) => {
   res.status(201).json({ otp });
 });
 
-/** Sends a login code to a registered phone or email. */
+/** Sends a login code. New phone numbers and emails get one too, and sign up after verifying it. */
 router.post('/login', otpSendLimiter, async (req, res) => {
   const input = parse(loginSchema, req.body);
   const otp = await requestLogin(input);
   res.json({ otp });
 });
 
-/** Verifies a register/login code, starts a session and sets the refresh cookie. */
+/**
+ * Verifies a register/login code. An existing user gets a session and the
+ * refresh cookie. New details get `{ signup }` instead: finish with /complete-signup.
+ */
 router.post('/verify-otp', otpVerifyLimiter, async (req, res) => {
   const input = parse(verifyOtpSchema, req.body);
-  const user = await completeOtp(input);
+  const result = await completeOtp(input);
+  if (result.kind === 'signup') {
+    res.json({ signup: result.signup });
+    return;
+  }
+  const session = await startSession(result.user, 'web', req, res);
+  res.json({ user: result.user.toJSON(), ...session });
+});
+
+/** Creates the account with the chosen role and details, starts a session and sets the refresh cookie. */
+router.post('/complete-signup', otpVerifyLimiter, async (req, res) => {
+  const input = parse(completeSignupSchema, req.body);
+  const user = await completeSignup(input);
   const session = await startSession(user, 'web', req, res);
-  res.json({ user: user.toJSON(), ...session });
+  res.status(201).json({ user: user.toJSON(), ...session });
 });
 
 /** Rotates the refresh cookie and returns a new access token. */

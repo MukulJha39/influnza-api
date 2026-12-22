@@ -6,7 +6,8 @@ export type OtpChannel = 'sms' | 'email';
 
 const otpSchema = new Schema(
   {
-    userId: { type: Types.ObjectId, ref: 'User', required: true },
+    /** Absent for a login code sent to details with no account yet (sign-up through login) */
+    userId: { type: Types.ObjectId, ref: 'User' },
     /** Normalized phone (E.164) or lower-cased email */
     identifier: { type: String, required: true },
     channel: { type: String, enum: ['sms', 'email'], required: true },
