@@ -295,7 +295,7 @@ export interface SyncResult {
 
 /**
  * Pulls the permitted profile, recent media and (if granted) account insights.
- * Throws on temporary failures so BullMQ can retry; flags the connection on
+ * Throws on temporary failures (the hourly sync job retries); flags the connection on
  * revoked or expired tokens.
  */
 export async function syncConnection(
@@ -477,15 +477,10 @@ export async function getStatus(userId: string) {
   };
 }
 
-export type SyncDispatcher = (connectionId: string) => Promise<boolean>;
-
-/** Default: run inline. The API replaces this with the BullMQ dispatcher at startup. */
-let dispatchSync: SyncDispatcher = async () => false;
-export function setSyncDispatcher(dispatcher: SyncDispatcher): void {
-  dispatchSync = dispatcher;
-}
-
-/** Creator-triggered refresh, throttled to once every 5 minutes. */
+/**
+ * Creator-triggered refresh, throttled to once every 5 minutes. Runs right
+ * away. `queued` is always false; it is kept so existing clients keep working.
+ */
 export async function requestSync(userId: string): Promise<{ queued: boolean }> {
   const connection = await InstagramConnectionModel.findOne({ userId });
   if (!connection || connection.status !== 'active') {
@@ -501,8 +496,6 @@ export async function requestSync(userId: string): Promise<{ queued: boolean }> 
   connection.lastSyncRequestedAt = new Date();
   await connection.save();
 
-  if (await dispatchSync(String(connection._id)).catch(() => false)) return { queued: true };
-  // No queue available: sync now
   try {
     await syncConnection(connection._id);
   } catch (error) {

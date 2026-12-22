@@ -1,10 +1,7 @@
 import app from './app';
 import env from './config/env';
 import { connectDatabase, disconnectDatabase } from './config/database';
-import { disconnectRedis } from './config/redis';
 import { ensureCatalogSeeded } from './modules/catalog/catalog.service';
-import { setSyncDispatcher } from './modules/instagram/instagram.service';
-import { closeInstagramQueue, enqueueInstagramSync } from './queues/instagram.queue';
 
 async function start(): Promise<void> {
   try {
@@ -19,9 +16,6 @@ async function start(): Promise<void> {
     console.warn(`MongoDB unavailable: ${(error as Error).message}`);
   }
 
-  // Instagram syncs go through BullMQ; requestSync falls back to inline if Redis is down
-  setSyncDispatcher(enqueueInstagramSync);
-
   const server = app.listen(env.port, () => {
     console.log(`API listening on http://localhost:${env.port}/api/v1`);
   });
@@ -29,8 +23,6 @@ async function start(): Promise<void> {
   function shutdown(): void {
     server.close(async () => {
       await disconnectDatabase();
-      await disconnectRedis();
-      await closeInstagramQueue();
       process.exit(0);
     });
   }

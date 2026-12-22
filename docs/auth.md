@@ -81,7 +81,7 @@ nothing behind. A pass for details that already have an active account gets `ACC
 ## Open items
 
 - **SMS/email provider** for OTP delivery is not chosen yet. Production won't start until one is configured.
-- **Rate limits** are kept in each process's memory. Move them to Redis before running more than one API task.
+- **Rate limits** are kept in each process's memory. Move them to a shared store (for example MongoDB, with a MongoDB store for express-rate-limit) before running more than one API task.
 - **Admin portal deep links** (for example `/users`) need an SPA fallback to `index.html` when hosted on S3/CloudFront.
 - **Production cookies**: set `COOKIE_SECURE=true` (the default in production). Host the website and API on the same site (for example `influenzaa.com` and `api.influenzaa.com`) so `SameSite=Strict` cookies are sent.
 - **Suspending users** from the admin portal arrives with creator moderation (Milestone 4/5). The API helper `revokeAllSessions` is ready for it.

@@ -159,10 +159,14 @@ Import `postman/Influenzaa.postman_collection.json` and `postman/Influenzaa.loca
 
 **Get API dependency health** · Access: Public
 
+`services.jobs` is `running` when the worker finished the 5-minute orders sweep within the
+last 15 minutes, `stopped` otherwise. A stopped worker reports `degraded` with 200, because
+the API itself still works; only a MongoDB outage returns 503.
+
 | Status | Meaning |
 | --- | --- |
-| 200 | All required dependencies are connected |
-| 503 | One or more dependencies are unavailable |
+| 200 | MongoDB is connected (`status` is `degraded` if the worker is not running) |
+| 503 | MongoDB is unavailable |
 
 ## Auth
 
@@ -448,7 +452,7 @@ Reasons: `invalid_state`, `expired_state`, `access_denied`, `not_creator`, `not_
 
 **Refresh Instagram data now** · Access: Creator
 
-Queued on BullMQ when Redis is available, otherwise run immediately. Once every 5 minutes.
+Syncs right away, once every 5 minutes. `queued` is always `false` (kept for older clients).
 
 | Status | Meaning |
 | --- | --- |
