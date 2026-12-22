@@ -122,7 +122,7 @@ Receipts are **not tax invoices**; GST is not calculated. The business details (
 
 ## Worker
 
-The worker's 5-minute sweep (needs Redis) now also:
+The worker's 5-minute sweep now also:
 
 1. sends deadline reminders,
 2. retries email and SMS deliveries,

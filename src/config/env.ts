@@ -97,7 +97,6 @@ const env = {
   isProduction,
   port: int(process.env.PORT, 4000),
   mongoUri: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/influenzaa',
-  redisUrl: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
   websiteUrl: process.env.WEBSITE_URL || 'http://localhost:3000',
   adminUrl: process.env.ADMIN_URL || 'http://localhost:5173',
   /** Number of proxy hops to trust (1 behind the AWS ALB). */

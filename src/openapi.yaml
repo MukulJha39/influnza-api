@@ -85,11 +85,27 @@ paths:
     get:
       tags: [Health]
       summary: Get API dependency health
+      description: |
+        `services.jobs` is `running` when the worker finished the 5-minute orders sweep within the
+        last 15 minutes, `stopped` otherwise. A stopped worker reports `degraded` with 200, because
+        the API itself still works; only a MongoDB outage returns 503.
       responses:
         '200':
-          description: All required dependencies are connected
+          description: MongoDB is connected (`status` is `degraded` if the worker is not running)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [healthy, degraded] }
+                  services:
+                    type: object
+                    properties:
+                      mongo: { type: string, enum: [connected, disconnected] }
+                      jobs: { type: string, enum: [running, stopped, unknown] }
+                  timestamp: { type: string, format: date-time }
         '503':
-          description: One or more dependencies are unavailable
+          description: MongoDB is unavailable
 
   /auth/register:
     post:
@@ -405,7 +421,7 @@ paths:
     post:
       tags: [Instagram]
       summary: Refresh Instagram data now
-      description: Queued on BullMQ when Redis is available, otherwise run immediately. Once every 5 minutes.
+      description: Syncs right away, once every 5 minutes. `queued` is always `false` (kept for older clients).
       security: [{ bearerAuth: [] }]
       responses:
         '202': { description: 'Started (`queued: true`) or completed (`queued: false`)' }
