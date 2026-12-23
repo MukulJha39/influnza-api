@@ -66,7 +66,7 @@ The API returns `actions` on each order (for example `["accept", "decline"]`) fo
 
 ## Deadlines worker
 
-The worker (`npm run worker:dev`) runs the `orders` queue every 5 minutes (`processDueDeadlines`):
+The worker (`npm run worker:dev`) runs the `orders-sweep` job every 5 minutes (`processDueDeadlines`):
 
 1. Cancels and refunds orders not accepted by `acceptBy`.
 2. Cancels orders whose balance was not paid by `payBy` (the booking amount is kept).
@@ -76,7 +76,7 @@ The worker (`npm run worker:dev`) runs the `orders` queue every 5 minutes (`proc
 
 Orders with an open dispute are skipped: their deadlines do not expire and their drafts are not auto-approved.
 
-The worker needs Redis. Without the worker, nothing expires on time: orders still work, but timeouts and auto-approval wait until it runs. Late delivery is never automatic; it only lets the brand cancel.
+Without the worker, nothing expires on time: orders still work, but timeouts and auto-approval wait until it runs. Late delivery is never automatic; it only lets the brand cancel.
 
 ## Razorpay
 
@@ -168,6 +168,6 @@ Run **Cart → Add a service to the cart** with a brand's token (sign in as a br
 
 ## Limits and follow-ups
 
-- Rate limits: checkout and verify 30 per 15 minutes per IP; webhook 300 per minute. Limits are in memory per API process; move them to Redis when running more than one instance.
+- Rate limits: checkout and verify 30 per 15 minutes per IP; webhook 300 per minute. Limits are in memory per API process; move them to a shared store (for example MongoDB) when running more than one instance.
 - Email and SMS print to the API console until a real provider is plugged in (`after-booking.md`).
 - Payouts are manual bank transfers recorded in the portal. Automatic payouts (for example RazorpayX) can replace step 3 later.

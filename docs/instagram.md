@@ -28,11 +28,11 @@ Engagement rate = average (likes + comments) over the 12 most recent posts ÷ fo
 - Refreshed automatically when fewer than `INSTAGRAM_REFRESH_WINDOW_DAYS` (15) days remain, but no more than once a day, because Meta requires a token to be at least 24 hours old before refreshing.
 - If a token expires, the connection becomes **expired**. If Meta rejects it (error 190), it becomes **revoked**. In both cases the token is deleted and the creator sees a Reconnect button.
 
-## Background jobs (BullMQ queue `instagram`)
+## Background job (`instagram-sync`)
 
-- `scan` runs every 6 hours. It marks expired tokens, then queues a `sync` for every connection not synced in `INSTAGRAM_SYNC_INTERVAL_HOURS` (24) or whose token is due for refresh.
-- `sync` refreshes the token if due, then pulls profile, the 25 most recent posts, and insights. Temporary Meta errors are retried 5 times with exponential backoff, starting at 1 minute.
-- The creator's "Refresh data" button queues a sync (allowed once every 5 minutes). If Redis is down, the API runs the sync immediately instead.
+- Runs every hour in the worker (see `setup.md` for how jobs are scheduled). It marks expired tokens, then syncs every connection not synced in `INSTAGRAM_SYNC_INTERVAL_HOURS` (24) or whose token is due for refresh, three at a time.
+- A sync refreshes the token if due, then pulls profile, the 25 most recent posts, and insights. A sync that fails on a temporary Meta error stays due, so the next hourly run retries it. If the whole job fails it is retried after 10 minutes.
+- The creator's "Refresh data" button syncs right away in the API (allowed once every 5 minutes).
 - Run the worker with `npm run worker:dev` (dev) or `npm run worker` (built).
 
 ## Connection states
@@ -89,4 +89,4 @@ Both callbacks verify Meta's `signed_request` with `META_APP_SECRET` and reject 
 ## Not verified yet
 
 - The Meta client was written from Meta's current documentation (Graph API version `META_GRAPH_VERSION`, default `v25.0`), but it has **not been run against a real Meta app**, because none exists yet. Automated tests use a fake client. Test with an Instagram tester account as soon as the Meta app exists.
-- BullMQ jobs (scheduled scan, retries) were not run end-to-end because Redis isn't installed on the development machine. The job handlers themselves are covered by tests.
+- The hourly sync job was run end-to-end against a local database with no connections due; syncing real accounts in the job needs a Meta app. The sync itself is covered by tests.

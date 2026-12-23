@@ -6,7 +6,7 @@ const skipInTests = () => env.nodeEnv === 'test' && process.env.ENABLE_RATE_LIMI
 
 /**
  * In-memory stores are per process. Before running more than one API task in
- * production, switch these to a shared Redis store.
+ * production, switch these to a shared store (for example MongoDB).
  */
 function limiter(windowMinutes: number, limit: number, message: string): ReturnType<typeof rateLimit> {
   const options: Partial<Options> = {

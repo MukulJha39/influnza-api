@@ -85,11 +85,27 @@ paths:
     get:
       tags: [Health]
       summary: Get API dependency health
+      description: |
+        `services.jobs` is `running` when the worker finished the 5-minute orders sweep within the
+        last 15 minutes, `stopped` otherwise. A stopped worker reports `degraded` with 200, because
+        the API itself still works; only a MongoDB outage returns 503.
       responses:
         '200':
-          description: All required dependencies are connected
+          description: MongoDB is connected (`status` is `degraded` if the worker is not running)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [healthy, degraded] }
+                  services:
+                    type: object
+                    properties:
+                      mongo: { type: string, enum: [connected, disconnected] }
+                      jobs: { type: string, enum: [running, stopped, unknown] }
+                  timestamp: { type: string, format: date-time }
         '503':
-          description: One or more dependencies are unavailable
+          description: MongoDB is unavailable
 
   /auth/register:
     post:
@@ -129,11 +145,13 @@ paths:
   /auth/login:
     post:
       tags: [Auth]
-      summary: Send a login code
+      summary: Send a login code (also starts sign-up for new details)
       description: |
-        Sends a login code to a creator or buyer account. Details with no account (or an admin
-        account, which signs in through the admin portal) get `ACCOUNT_NOT_FOUND`, so the website
-        can ask the person to sign up first. Suspended accounts get `ACCOUNT_SUSPENDED`.
+        The website's single entry point. Sends a code to the phone or email whether or not an
+        account exists, with the same response, so it does not reveal which details are registered.
+        Verifying a code for details with no account returns a sign-up pass (see `/auth/verify-otp`).
+        Admin accounts sign in through the admin portal and get no code. Suspended accounts get
+        `ACCOUNT_SUSPENDED`.
       requestBody:
         required: true
         content:
@@ -154,9 +172,6 @@ paths:
         '403':
           description: '`ACCOUNT_SUSPENDED`'
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
-        '404':
-          description: '`ACCOUNT_NOT_FOUND`: no creator or buyer account uses these details; sign up first'
-          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '429':
           description: '`OTP_RESEND_TOO_SOON`, `OTP_SEND_LIMIT` or `RATE_LIMITED`'
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -164,8 +179,12 @@ paths:
   /auth/verify-otp:
     post:
       tags: [Auth]
-      summary: Verify a code and start a session
-      description: Sets the `inf_rt` refresh cookie. A code is valid for 5 minutes and 5 attempts, and can be used once.
+      summary: Verify a code and start a session, or start sign-up
+      description: |
+        For an existing account: starts a session and sets the `inf_rt` refresh cookie.
+        For a login code sent to details with no account: returns `{ signup }` with a sign-up pass
+        and no session. Ask for a role and details, then call `/auth/complete-signup`.
+        A code is valid for 5 minutes and 5 attempts, and can be used once.
       requestBody:
         required: true
         content:
@@ -180,10 +199,13 @@ paths:
                 code: { type: string, pattern: '^\d{6}$' }
       responses:
         '200':
-          description: Signed in
+          description: Signed in (`user`, `accessToken`), or new details verified (`signup`)
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/SessionResponse' }
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/SessionResponse'
+                  - $ref: '#/components/schemas/SignupPassResponse'
         '400':
           description: '`VALIDATION_ERROR`, `OTP_INVALID` (details.attemptsRemaining) or `OTP_EXPIRED`'
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -192,6 +214,41 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
         '429':
           description: '`OTP_TOO_MANY_ATTEMPTS` or `RATE_LIMITED`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /auth/complete-signup:
+    post:
+      tags: [Auth]
+      summary: Finish sign-up with a role and details
+      description: |
+        Creates the account for the phone or email verified in `/auth/verify-otp`, starts a session
+        and sets the `inf_rt` refresh cookie. The sign-up pass lasts 30 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signupToken, role, name]
+              properties:
+                signupToken: { type: string, description: '`signup.signupToken` from `/auth/verify-otp`' }
+                role: { type: string, enum: [creator, buyer], description: '`buyer` is a brand' }
+                name: { type: string, description: 'Name, or business name for a brand' }
+      responses:
+        '201':
+          description: Account created and signed in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401':
+          description: '`SIGNUP_SESSION_INVALID`: the pass is missing, invalid or expired; start again from `/auth/login`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '409':
+          description: '`ACCOUNT_EXISTS`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '429':
+          description: '`RATE_LIMITED`'
           content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
   /auth/refresh:
@@ -364,7 +421,7 @@ paths:
     post:
       tags: [Instagram]
       summary: Refresh Instagram data now
-      description: Queued on BullMQ when Redis is available, otherwise run immediately. Once every 5 minutes.
+      description: Syncs right away, once every 5 minutes. `queued` is always `false` (kept for older clients).
       security: [{ bearerAuth: [] }]
       responses:
         '202': { description: 'Started (`queued: true`) or completed (`queued: false`)' }
@@ -2286,6 +2343,16 @@ components:
             expiresInSeconds: { type: integer, example: 300 }
             resendAfterSeconds: { type: integer, example: 60 }
             devCode: { type: string, description: Development only (OTP_DEV_ECHO). Never returned in production. }
+    SignupPassResponse:
+      type: object
+      properties:
+        signup:
+          type: object
+          properties:
+            signupToken: { type: string, description: 'Send to /auth/complete-signup' }
+            expiresInSeconds: { type: integer, example: 1800 }
+            channel: { type: string, enum: [sms, email] }
+            destination: { type: string, example: '+91******3210' }
     SessionResponse:
       type: object
       properties:

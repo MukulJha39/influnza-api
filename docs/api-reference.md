@@ -23,7 +23,7 @@ Reusing a refresh token that was already rotated revokes the whole session.
 
 Import `postman/Influenzaa.postman_collection.json` and `postman/Influenzaa.local.postman_environment.json`, then select the **Influenzaa local** environment and set `adminPassword`.
 
-- **Website user:** run *Auth → POST /auth/register* (or *POST /auth/login*), then *POST /auth/verify-otp*. Locally `OTP_DEV_ECHO=true` returns the code, which the collection stores as `otpCode`. The access token is saved as `accessToken`.
+- **Website user:** run *Auth → POST /auth/register* (or *POST /auth/login*), then *POST /auth/verify-otp*. Locally `OTP_DEV_ECHO=true` returns the code, which the collection stores as `otpCode`. The access token is saved as `accessToken`. For a new phone or email, *POST /auth/login* then *POST /auth/verify-otp* (purpose `login`) returns a sign-up pass, saved as `signupToken`; finish with *POST /auth/complete-signup*.
 - **Admin:** run *Admin auth → POST /admin/auth/login*. The token is saved as `adminToken` and used by every `/admin` request.
 - Requests that create or list things save ids (`nicheId`, `categoryId`, `serviceId`, `creatorUserId`, ...) for the requests that follow. Run *Catalog → GET /catalog* before updating a profile or adding a service, and *Admin creators → GET /admin/creators* or *Admin catalog → GET /admin/catalog* before the admin requests that need an id.
 - **Discovery** needs no sign-in. *Discovery → GET /discovery/creators* saves the first result as `listedCreatorId` for *GET /discovery/creators/{id}*. A creator appears only once approved; see `docs/discovery.md`.
@@ -36,8 +36,9 @@ Import `postman/Influenzaa.postman_collection.json` and `postman/Influenzaa.loca
 | --- | --- | --- | --- |
 | GET | [`/health`](#get-health) | Public | Get API dependency health |
 | POST | [`/auth/register`](#post-authregister) | Public | Start sign-up and send a registration code |
-| POST | [`/auth/login`](#post-authlogin) | Public | Send a login code |
-| POST | [`/auth/verify-otp`](#post-authverify-otp) | Public | Verify a code and start a session |
+| POST | [`/auth/login`](#post-authlogin) | Public | Send a login code (also starts sign-up for new details) |
+| POST | [`/auth/verify-otp`](#post-authverify-otp) | Public | Verify a code and start a session, or start sign-up |
+| POST | [`/auth/complete-signup`](#post-authcomplete-signup) | Public | Finish sign-up with a role and details |
 | POST | [`/auth/refresh`](#post-authrefresh) | Public | Rotate the refresh cookie and get a new access token |
 | POST | [`/auth/logout`](#post-authlogout) | Public | End the current session |
 | GET | [`/auth/me`](#get-authme) | Signed-in creator or buyer | Get the signed-in user |
@@ -158,10 +159,14 @@ Import `postman/Influenzaa.postman_collection.json` and `postman/Influenzaa.loca
 
 **Get API dependency health** · Access: Public
 
+`services.jobs` is `running` when the worker finished the 5-minute orders sweep within the
+last 15 minutes, `stopped` otherwise. A stopped worker reports `degraded` with 200, because
+the API itself still works; only a MongoDB outage returns 503.
+
 | Status | Meaning |
 | --- | --- |
-| 200 | All required dependencies are connected |
-| 503 | One or more dependencies are unavailable |
+| 200 | MongoDB is connected (`status` is `degraded` if the worker is not running) |
+| 503 | MongoDB is unavailable |
 
 ## Auth
 
@@ -202,11 +207,13 @@ Request body (JSON):
 
 ### POST /auth/login
 
-**Send a login code** · Access: Public
+**Send a login code (also starts sign-up for new details)** · Access: Public
 
-Sends a login code to a creator or buyer account. Details with no account (or an admin
-account, which signs in through the admin portal) get `ACCOUNT_NOT_FOUND`, so the website
-can ask the person to sign up first. Suspended accounts get `ACCOUNT_SUSPENDED`.
+The website's single entry point. Sends a code to the phone or email whether or not an
+account exists, with the same response, so it does not reveal which details are registered.
+Verifying a code for details with no account returns a sign-up pass (see `/auth/verify-otp`).
+Admin accounts sign in through the admin portal and get no code. Suspended accounts get
+`ACCOUNT_SUSPENDED`.
 
 Request body (JSON):
 Exactly one of phone or email
@@ -227,14 +234,16 @@ Exactly one of phone or email
 | 200 | Code sent |
 | 400 | `VALIDATION_ERROR` with per-field details |
 | 403 | `ACCOUNT_SUSPENDED` |
-| 404 | `ACCOUNT_NOT_FOUND`: no creator or buyer account uses these details; sign up first |
 | 429 | `OTP_RESEND_TOO_SOON`, `OTP_SEND_LIMIT` or `RATE_LIMITED` |
 
 ### POST /auth/verify-otp
 
-**Verify a code and start a session** · Access: Public
+**Verify a code and start a session, or start sign-up** · Access: Public
 
-Sets the `inf_rt` refresh cookie. A code is valid for 5 minutes and 5 attempts, and can be used once.
+For an existing account: starts a session and sets the `inf_rt` refresh cookie.
+For a login code sent to details with no account: returns `{ signup }` with a sign-up pass
+and no session. Ask for a role and details, then call `/auth/complete-signup`.
+A code is valid for 5 minutes and 5 attempts, and can be used once.
 
 Request body (JSON):
 
@@ -255,10 +264,41 @@ Request body (JSON):
 
 | Status | Meaning |
 | --- | --- |
-| 200 | Signed in |
+| 200 | Signed in (`user`, `accessToken`), or new details verified (`signup`) |
 | 400 | `VALIDATION_ERROR`, `OTP_INVALID` (details.attemptsRemaining) or `OTP_EXPIRED` |
 | 403 | `ACCOUNT_SUSPENDED` |
 | 429 | `OTP_TOO_MANY_ATTEMPTS` or `RATE_LIMITED` |
+
+### POST /auth/complete-signup
+
+**Finish sign-up with a role and details** · Access: Public
+
+Creates the account for the phone or email verified in `/auth/verify-otp`, starts a session
+and sets the `inf_rt` refresh cookie. The sign-up pass lasts 30 minutes.
+
+Request body (JSON):
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `signupToken` | string | yes | `signup.signupToken` from `/auth/verify-otp` |
+| `role` | `creator` \| `buyer` | yes | `buyer` is a brand |
+| `name` | string | yes | Name, or business name for a brand |
+
+```json
+{
+  "signupToken": "<signupToken>",
+  "role": "creator",
+  "name": "Test Creator"
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| 201 | Account created and signed in |
+| 400 | `VALIDATION_ERROR` with per-field details |
+| 401 | `SIGNUP_SESSION_INVALID`: the pass is missing, invalid or expired; start again from `/auth/login` |
+| 409 | `ACCOUNT_EXISTS` |
+| 429 | `RATE_LIMITED` |
 
 ### POST /auth/refresh
 
@@ -412,7 +452,7 @@ Reasons: `invalid_state`, `expired_state`, `access_denied`, `not_creator`, `not_
 
 **Refresh Instagram data now** · Access: Creator
 
-Queued on BullMQ when Redis is available, otherwise run immediately. Once every 5 minutes.
+Syncs right away, once every 5 minutes. `queued` is always `false` (kept for older clients).
 
 | Status | Meaning |
 | --- | --- |
