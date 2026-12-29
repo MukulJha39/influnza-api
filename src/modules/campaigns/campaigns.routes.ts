@@ -75,6 +75,7 @@ const campaignSchema = z
     budgetMaxPaise: budget,
     applyBy: z.coerce.date({ error: 'Pick the last date to apply' }),
     creatorsNeeded: z.number().int().min(1, 'At least 1 creator').max(MAX_CREATORS_PER_CAMPAIGN, `Up to ${MAX_CREATORS_PER_CAMPAIGN} creators`).default(1),
+    coverUploadId: z.string().nullable().optional(),
   })
   .strict()
   .refine((v) => v.budgetMinPaise === undefined || v.budgetMaxPaise === undefined || v.budgetMinPaise <= v.budgetMaxPaise, {
@@ -170,7 +171,7 @@ campaignsRouter.post('/applications/:id/hire', checkoutLimiter, ...buyerOnly, as
 // --- Creators ---------------------------------------------------------------
 
 campaignsRouter.get('/open', ...creatorOnly, async (req, res) => {
-  const query = parse(z.object({ ...pageQuery, category: optionalText, niche: optionalText, q: optionalText }), req.query);
+  const query = parse(z.object({ ...pageQuery, category: optionalText, niche: optionalText, q: optionalText, brand: optionalText }), req.query);
   res.json(await listOpenCampaigns(req.auth!.userId, query));
 });
 

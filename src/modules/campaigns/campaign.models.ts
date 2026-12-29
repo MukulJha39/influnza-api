@@ -1,4 +1,5 @@
 import { Schema, Types, model, type HydratedDocumentFromSchema } from 'mongoose';
+import { storedImageSchema } from '../brands/brandProfile.model';
 
 /*
  * Campaign posts: a brand posts a requirement, an admin approves it, listed
@@ -35,6 +36,8 @@ const campaignSchema = new Schema(
     /** Product, key message, do's and don'ts, dates */
     description: { type: String, required: true, maxlength: 3000 },
     links: { type: [String], default: [] },
+    /** Shown at the top of the post in the creators' feed; reviewed with the post */
+    cover: { type: storedImageSchema },
     nicheIds: { type: [{ type: Types.ObjectId, ref: 'Niche' }], default: [] },
     /** Preferred creator city and languages (shown to creators; not enforced) */
     city: { type: String, maxlength: 80 },

@@ -60,3 +60,9 @@ export const disputeLimiter = limiter(15, 30, 'Too many requests. Please try aga
 
 /** The public contact form. */
 export const contactLimiter = limiter(60, 5, 'You have sent several messages already. Please try again in an hour.');
+
+/** Follows, likes, saves and comment reports: quick taps are normal, scripts are not. */
+export const socialLimiter = limiter(1, 120, 'You are going a little fast. Please wait a moment.');
+
+/** Writing comments. */
+export const commentLimiter = limiter(10, 30, 'You have posted a lot of comments. Please wait a few minutes.');

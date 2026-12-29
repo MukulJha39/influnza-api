@@ -64,6 +64,14 @@ tags:
     description: >-
       Brands post a requirement; once an admin approves it, listed creators apply with their own price and a
       pitch, and the brand hires one or more of them (a booking payment that creates an already accepted order)
+  - name: Feed
+    description: >-
+      Brands see listed creators in their niches; approved creators see open campaign posts in theirs.
+      Follows, likes, saves and comments between the two
+  - name: Brands
+    description: A brand's own profile (its niches drive its feed) and its public page
+  - name: Admin comments
+    description: Reported and hidden comments
   - name: Admin creators
   - name: Admin catalog
   - name: Admin orders
@@ -637,7 +645,7 @@ paths:
         and `startingPricePaise` is the lowest listed price among the services that match them. Empty parameters are ignored. Unknown niche or category slugs
         return no creators. Responses may be cached for 30 seconds.
       parameters:
-        - { in: query, name: q, description: 'Creator name, Instagram handle, city or niche name', schema: { type: string, maxLength: 60 } }
+        - { in: query, name: q, description: 'Creator name, city or niche name. Instagram usernames are not searched', schema: { type: string, maxLength: 60 } }
         - { in: query, name: niche, description: 'Niche slug from GET /catalog', schema: { type: string }, example: fashion }
         - { in: query, name: category, description: 'Service category slug from GET /catalog', schema: { type: string }, example: reel }
         - { in: query, name: city, description: 'Whole city name, any case (see GET /discovery/filters)', schema: { type: string } }
@@ -685,8 +693,9 @@ paths:
       summary: A listed creator's public profile
       description: >-
         Public. Returns the profile, Instagram numbers, active services (cheapest first) and up to 9 recent posts
-        (creators connected through Instagram only). Contact details are never included. Responses may be cached
-        for 60 seconds.
+        (creators connected through Instagram only). The Instagram username, links to the account and
+        contact details are never included, and are masked with `•••` in the bio, services and captions. Responses may be
+        cached for 60 seconds.
       parameters:
         - { in: path, name: id, required: true, description: 'Creator id (`id` from the search results)', schema: { type: string } }
       responses:
@@ -738,17 +747,31 @@ paths:
                     items:
                       type: object
                       properties:
-                        igMediaId: { type: string }
+                        id: { type: string }
                         caption: { type: string, description: First 200 characters }
                         mediaType: { type: string, enum: [IMAGE, VIDEO, CAROUSEL_ALBUM] }
                         mediaProductType: { type: string }
-                        permalink: { type: string }
                         thumbnailUrl: { type: string, description: Instagram CDN URL; expires and is refreshed on sync }
                         mediaUrl: { type: string }
                         postedAt: { type: string, format: date-time }
                         likeCount: { type: integer }
                         commentsCount: { type: integer }
         '404': { description: '`NOT_FOUND`: unknown id, or the creator is not listed' }
+
+  /discovery/creators/{id}/instagram:
+    get:
+      tags: [Discovery]
+      summary: A creator's Instagram username, once booked
+      description: >-
+        Unlocked for a brand that has paid a booking amount to this creator (an order that is not cancelled), and for the
+        creator themselves. Everyone else gets `unlocked: false` and nothing more. Phone and email are never returned.
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: id, required: true, description: 'Creator id (`id` from the search results)', schema: { type: string } }
+      responses:
+        '200': { description: '`{ instagram: { unlocked, username?, profileUrl? } }`' }
+        '404': { description: '`NOT_FOUND`: not a valid id' }
 
   /discovery/filters:
     get:
@@ -1667,6 +1690,7 @@ paths:
                 budgetMaxPaise: { type: integer }
                 applyBy: { type: string, format: date-time, description: 'At least an hour and at most 60 days ahead' }
                 creatorsNeeded: { type: integer, minimum: 1, maximum: 20, default: 1 }
+                coverUploadId: { type: string, nullable: true, description: 'From POST /uploads/images; null removes the cover' }
       responses:
         '201': { description: '`{ campaign }`' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -1691,13 +1715,13 @@ paths:
       summary: One of the brand's posts with its applications
       description: >-
         Each application's `pricePaise` is what the brand would pay (the platform fee is built in and never shown).
-        Withdrawn applications are left out.
+        Withdrawn applications are left out. `username` is present only for creators the brand has already booked.
       security: [{ bearerAuth: [] }]
       x-access: Buyer
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
       responses:
-        '200': { description: '`{ campaign, applications: [{ id, status, creator: { id, name, username, profilePictureUrl, city, rating, listed }, pricePaise, deliveryDays, revisionsIncluded, pitch, declineNote?, orderId?, createdAt }] }`' }
+        '200': { description: '`{ campaign, applications: [{ id, status, creator: { id, name, username?, profilePictureUrl, city, rating, listed }, pricePaise, deliveryDays, revisionsIncluded, pitch, declineNote?, orderId?, createdAt }] }`' }
         '404': { description: Not found }
     put:
       tags: [Campaigns]
@@ -1727,6 +1751,7 @@ paths:
                 budgetMaxPaise: { type: integer }
                 applyBy: { type: string, format: date-time, description: 'At least an hour and at most 60 days ahead' }
                 creatorsNeeded: { type: integer, minimum: 1, maximum: 20, default: 1 }
+                coverUploadId: { type: string, nullable: true, description: 'From POST /uploads/images; null removes the cover' }
       responses:
         '200': { description: '`{ campaign }`' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -1796,6 +1821,7 @@ paths:
       parameters:
         - { in: query, name: category, schema: { type: string }, description: Category slug }
         - { in: query, name: niche, schema: { type: string }, description: Niche slug }
+        - { in: query, name: brand, schema: { type: string }, description: Only this brand's posts (user id) }
         - { in: query, name: q, schema: { type: string, maxLength: 80 }, description: Words in the title }
         - { in: query, name: page, schema: { type: integer, default: 1 } }
         - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
@@ -1962,6 +1988,329 @@ paths:
       responses:
         '200': { description: 'Same as GET /admin/campaigns/{id}' }
         '409': { description: Already closed }
+
+  /feed:
+    get:
+      tags: [Feed]
+      summary: One page of the signed-in person's feed
+      description: >-
+        Niche matches first, then posts open to every niche (creators), then suggestions. Every page is ranked as of the first one, so new posts do not shift the list while scrolling.
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: query, name: tab, schema: { type: string, enum: [for_you, following, saved], default: for_you } }
+        - { in: query, name: cursor, schema: { type: string }, description: nextCursor from the previous page }
+        - { in: query, name: limit, schema: { type: integer, default: 8, maximum: 20 } }
+      responses:
+        '200': { description: '`{ items: [{ type, id, reason, following, engagement, creator?, media?, campaign? }], nextCursor, needsNiches }`' }
+        '400': { description: 'INVALID_CURSOR' }
+        '403': { description: 'CREATOR_NOT_LISTED' }
+
+  /feed/rail:
+    get:
+      tags: [Feed]
+      summary: Followed accounts with new content, and suggestions
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      responses:
+        '200': { description: '`{ stories: [{ id, name, imageUrl, detail, hasNew }], suggestions: [{ id, name, imageUrl, detail }] }`' }
+        '403': { description: 'CREATOR_NOT_LISTED' }
+
+  /follows/followers:
+    get:
+      tags: [Feed]
+      summary: The signed-in person's followers, latest first
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data: [{ id, role, name, handle?, imageUrl, available, following, since }], counts, pagination }`' }
+
+  /follows/following:
+    get:
+      tags: [Feed]
+      summary: Accounts the signed-in person follows, latest first
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data: [{ id, role, name, handle?, imageUrl, available, following, since }], counts, pagination }`' }
+
+  /follows/{userId}:
+    get:
+      tags: [Feed]
+      summary: Whether you follow an account, and its counts
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ following, counts: { followers, following } }`' }
+    put:
+      tags: [Feed]
+      summary: Follow an account
+      description: >-
+        Brands follow listed creators and approved creators follow brands. Safe to repeat.
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ following, counts: { followers, following } }`' }
+        '403': { description: 'CREATOR_NOT_LISTED' }
+        '404': { description: 'Not found or not visible' }
+    delete:
+      tags: [Feed]
+      summary: Unfollow an account
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ following, counts: { followers, following } }`' }
+
+  /engagement/{type}/{id}:
+    get:
+      tags: [Feed]
+      summary: Likes and comments on a creator or campaign post
+      description: >-
+        Brands can open listed creators; approved creators can open posts that are open or that they applied to; owners can open their own.
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: type, required: true, schema: { type: string, enum: [creator, campaign] } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ engagement: { likes, comments, liked, saved }, isOwner }`' }
+        '404': { description: 'Not found' }
+
+  /engagement/{type}/{id}/like:
+    put:
+      tags: [Feed]
+      summary: Like (safe to repeat)
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: type, required: true, schema: { type: string, enum: [creator, campaign] } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ engagement: { likes, comments, liked, saved } }`' }
+        '403': { description: 'OWN_POST' }
+        '404': { description: 'Not found' }
+    delete:
+      tags: [Feed]
+      summary: Undo a like
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: type, required: true, schema: { type: string, enum: [creator, campaign] } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ engagement: { likes, comments, liked, saved } }`' }
+
+  /engagement/{type}/{id}/save:
+    put:
+      tags: [Feed]
+      summary: Save (safe to repeat)
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: type, required: true, schema: { type: string, enum: [creator, campaign] } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ engagement: { likes, comments, liked, saved } }`' }
+        '403': { description: 'OWN_POST' }
+        '404': { description: 'Not found' }
+    delete:
+      tags: [Feed]
+      summary: Undo a save
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: type, required: true, schema: { type: string, enum: [creator, campaign] } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ engagement: { likes, comments, liked, saved } }`' }
+
+  /engagement/{type}/{id}/comments:
+    get:
+      tags: [Feed]
+      summary: Comments, newest first
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: type, required: true, schema: { type: string, enum: [creator, campaign] } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: before, schema: { type: string }, description: nextBefore from the previous page }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        '200': { description: '`{ data: [{ id, body, author: { id, role, name, imageUrl, isOwner }, mine, canDelete, createdAt }], total, nextBefore }`' }
+        '404': { description: 'Not found' }
+    post:
+      tags: [Feed]
+      summary: Write a comment
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: type, required: true, schema: { type: string, enum: [creator, campaign] } }
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              additionalProperties: false
+              properties:
+                body: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        '201': { description: '`{ comment }`' }
+        '400': { description: 'VALIDATION_ERROR or CONTACT_DETAILS_NOT_ALLOWED (phone, email, link or messaging app)' }
+        '404': { description: 'Not found' }
+        '409': { description: 'DUPLICATE_COMMENT' }
+
+  /engagement/comments/{id}:
+    delete:
+      tags: [Feed]
+      summary: Delete a comment
+      description: >-
+        By its author, or by the owner of the profile or post it is on.
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '204': { description: 'Deleted' }
+        '404': { description: 'Not found' }
+
+  /engagement/comments/{id}/report:
+    post:
+      tags: [Feed]
+      summary: Report a comment to our team
+      security: [{ bearerAuth: [] }]
+      x-access: Signed-in creator or buyer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason: { type: string, enum: [spam, abuse, contact_details, other] }
+      responses:
+        '200': { description: '`{ reported: true }`' }
+        '403': { description: 'OWN_COMMENT' }
+        '404': { description: 'Not found' }
+
+  /brands/me:
+    get:
+      tags: [Brands]
+      summary: The brand's own profile
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      responses:
+        '200': { description: '`{ brand: { id, name, logoUrl, about, website, city, niches, joinedAt, followers, following, openCampaigns }, complete }`' }
+    put:
+      tags: [Brands]
+      summary: Save the brand profile
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nicheIds]
+              additionalProperties: false
+              properties:
+                about: { type: string, maxLength: 600, description: 'No phone numbers, emails or links' }
+                website: { type: string, description: https only }
+                city: { type: string, maxLength: 60 }
+                nicheIds: { type: array, maxItems: 5, items: { type: string } }
+                logoUploadId: { type: string, nullable: true, description: 'From POST /uploads/images; null removes the logo' }
+      responses:
+        '200': { description: '`{ brand: { id, name, logoUrl, about, website, city, niches, joinedAt, followers, following, openCampaigns }, complete }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /brands/{id}:
+    get:
+      tags: [Brands]
+      summary: A brand's public page
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '`{ brand: { id, name, logoUrl, about, website, city, niches, joinedAt, followers, following, openCampaigns } }`' }
+        '404': { description: 'Not found, or the brand has no profile and no approved post' }
+
+  /uploads/images:
+    post:
+      tags: [Brands]
+      summary: Start uploading a logo or campaign cover
+      security: [{ bearerAuth: [] }]
+      x-access: Buyer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, fileName, contentType, sizeBytes]
+              additionalProperties: false
+              properties:
+                purpose: { type: string, enum: [brand_logo, campaign_cover] }
+                fileName: { type: string, maxLength: 300 }
+                contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+                sizeBytes: { type: integer, minimum: 1 }
+      responses:
+        '201': { description: '`{ upload: { id }, target: { url, method, headers, expiresAt } }`: PUT the file to target.url' }
+        '400': { description: 'UNSUPPORTED_FILE_TYPE or FILE_TOO_LARGE (8 MB)' }
+
+  /admin/comments:
+    get:
+      tags: [Admin comments]
+      summary: Comments, most reported or newest first
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: query, name: filter, schema: { type: string, enum: [all, reported, hidden], default: all } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200': { description: '`{ data: [{ id, body, hidden, hiddenReason, openReports, reportReasons, author, target, createdAt }], counts: { reported }, pagination }`' }
+
+  /admin/comments/{id}:
+    patch:
+      tags: [Admin comments]
+      summary: Hide or keep a comment
+      description: >-
+        Either decision settles the comment's open reports.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hidden]
+              additionalProperties: false
+              properties:
+                hidden: { type: boolean }
+                reason: { type: string, minLength: 5, maxLength: 500, description: Required when hiding }
+      responses:
+        '200': { description: '`{ comment: { id, hidden, hiddenReason } }`' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { description: 'Not found' }
 
   /contact:
     get:
@@ -2409,8 +2758,6 @@ components:
           type: string
           enum: [instagram, manual]
           description: '`instagram`: synced from the connected account. `manual`: follower count stated by the creator and checked by our team; no engagement data.'
-        username: { type: string }
-        profileUrl: { type: string, example: 'https://www.instagram.com/priya.styles/' }
         profilePictureUrl: { type: string, description: Instagram CDN URL (source `instagram` only) }
         followersCount: { type: integer }
         engagementRateBp: { type: integer, description: 'Engagement rate in basis points (260 = 2.60%); source `instagram` only' }

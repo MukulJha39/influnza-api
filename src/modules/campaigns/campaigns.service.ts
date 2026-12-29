@@ -3,11 +3,15 @@ import { Types, isValidObjectId } from 'mongoose';
 import { AppError } from '../../utils/AppError';
 import { escapeRegex } from '../../utils/validation';
 import { audit } from '../audit/audit.service';
+import { brandBriefs, type BrandBrief } from '../brands/brands.service';
 import { NicheModel, ServiceCategoryModel } from '../catalog/catalog.models';
+import { assertNoIdentity, handlesOf, unlockedCreators } from '../creators/creatorIdentity';
 import { CreatorProfileModel } from '../creators/creatorProfile.model';
 import { notify } from '../notifications/notifications.service';
 import { createHirePayment, creatorBriefs, listedCreatorIds } from '../orders/orders.service';
 import { creatorPriceRange, getPlatformSettings, listPriceFor } from '../settings/platformSettings';
+import { maskIdentity } from '../social/contactDetails';
+import { claimImage, discardImage, imageUrl } from '../uploads/imageUploads.service';
 import { UserModel } from '../users/user.model';
 import {
   CampaignApplicationModel,
@@ -36,6 +40,8 @@ export interface CampaignInput {
   budgetMaxPaise?: number;
   applyBy: Date;
   creatorsNeeded: number;
+  /** An upload id sets a new cover, null removes it, undefined keeps it */
+  coverUploadId?: string | null;
 }
 
 export interface ApplicationInput {
@@ -78,6 +84,7 @@ function baseView(c: CampaignDocument, names: Names) {
   return {
     id: String(c._id),
     title: c.title,
+    coverUrl: imageUrl(c.cover),
     category: names.categories.get(String(c.categoryId)) ?? null,
     niches: c.nicheIds.map((id) => names.niches.get(String(id))).filter(Boolean),
     city: c.city ?? undefined,
@@ -150,14 +157,15 @@ async function checkNiches(nicheIds: string[]) {
 // Brands
 // ---------------------------------------------------------------------------
 
-export async function createCampaign(buyerId: string, input: CampaignInput, req: Request) {
+export async function createCampaign(buyerId: string, { coverUploadId, ...input }: CampaignInput, req: Request) {
   await loadCategory(input.categoryId);
   const nicheIds = await checkNiches(input.nicheIds);
   const active = await CampaignModel.countDocuments({ buyerId, status: { $in: ['pending_review', 'open'] } });
   if (active >= MAX_ACTIVE_CAMPAIGNS) {
     throw new AppError(409, 'TOO_MANY_CAMPAIGNS', `You can have up to ${MAX_ACTIVE_CAMPAIGNS} posts waiting for review or open. Close one first.`);
   }
-  const campaign = await CampaignModel.create({ ...input, nicheIds, buyerId, status: 'pending_review', submittedAt: new Date() });
+  const cover = coverUploadId ? await claimImage(buyerId, 'campaign_cover', coverUploadId) : undefined;
+  const campaign = await CampaignModel.create({ ...input, cover, nicheIds, buyerId, status: 'pending_review', submittedAt: new Date() });
   await audit({ action: 'campaign.created', actorId: buyerId, actorRole: 'buyer', targetType: 'campaign', targetId: String(campaign._id), metadata: { title: campaign.title } }, req);
   return { campaign: ownerView(campaign, await catalogNames(), true) };
 }
@@ -170,22 +178,24 @@ async function loadOwnCampaign(buyerId: string, campaignId: string) {
 }
 
 /** Edits are allowed before approval or after a rejection; the post goes back for review. */
-export async function updateCampaign(buyerId: string, campaignId: string, input: CampaignInput, req: Request) {
+export async function updateCampaign(buyerId: string, campaignId: string, { coverUploadId, ...input }: CampaignInput, req: Request) {
   const campaign = await loadOwnCampaign(buyerId, campaignId);
   if (!['pending_review', 'rejected'].includes(campaign.status)) {
     throw new AppError(409, 'INVALID_CAMPAIGN_STATE', 'Only posts waiting for review or not approved can be edited. Close this post and create a new one instead.');
   }
   await loadCategory(input.categoryId);
   const nicheIds = await checkNiches(input.nicheIds);
+  const cover = coverUploadId ? await claimImage(buyerId, 'campaign_cover', coverUploadId) : undefined;
   const updated = await CampaignModel.findOneAndUpdate(
     { _id: campaign._id, status: { $in: ['pending_review', 'rejected'] } },
     {
-      $set: { ...input, nicheIds, status: 'pending_review', submittedAt: new Date() },
-      $unset: { review: 1, ...(input.city === undefined ? { city: 1 } : {}), ...(input.budgetMinPaise === undefined ? { budgetMinPaise: 1 } : {}), ...(input.budgetMaxPaise === undefined ? { budgetMaxPaise: 1 } : {}) },
+      $set: { ...input, ...(cover ? { cover } : {}), nicheIds, status: 'pending_review', submittedAt: new Date() },
+      $unset: { review: 1, ...(coverUploadId === null ? { cover: 1 } : {}), ...(input.city === undefined ? { city: 1 } : {}), ...(input.budgetMinPaise === undefined ? { budgetMinPaise: 1 } : {}), ...(input.budgetMaxPaise === undefined ? { budgetMaxPaise: 1 } : {}) },
     },
     { returnDocument: 'after' },
   );
   if (!updated) throw new AppError(409, 'INVALID_CAMPAIGN_STATE', 'This post changed meanwhile. Reload and try again.');
+  if (coverUploadId !== undefined) await discardImage(campaign.cover);
   await audit({ action: 'campaign.updated', actorId: buyerId, actorRole: 'buyer', targetType: 'campaign', targetId: String(updated._id), metadata: { resubmitted: campaign.status === 'rejected' } }, req);
   return { campaign: ownerView(updated, await catalogNames(), true) };
 }
@@ -226,8 +236,10 @@ export async function listOwnCampaigns(buyerId: string, query: Page & { status?:
 async function applicationsFor(campaign: CampaignDocument, viewer: 'buyer' | 'admin') {
   const apps = await CampaignApplicationModel.find({ campaignId: campaign._id, ...(viewer === 'buyer' ? { status: { $ne: 'withdrawn' } } : {}) }).sort({ createdAt: 1 });
   const creatorIds = apps.map((a) => a.creatorId);
-  const [briefs, profiles, listed, { platformFeeBps }] = await Promise.all([
-    creatorBriefs(creatorIds),
+  const unlocked = viewer === 'buyer' ? await unlockedCreators(campaign.buyerId, creatorIds) : 'all';
+  const [briefs, handles, profiles, listed, { platformFeeBps }] = await Promise.all([
+    creatorBriefs(creatorIds, unlocked),
+    handlesOf(creatorIds),
     CreatorProfileModel.find({ userId: { $in: creatorIds } }).select('userId city rating').lean(),
     listedCreatorIds(creatorIds),
     getPlatformSettings(),
@@ -252,7 +264,7 @@ async function applicationsFor(campaign: CampaignDocument, viewer: 'buyer' | 'ad
         : { creatorPricePaise: a.pricePaise, listedPricePaise: listPriceFor(a.pricePaise, platformFeeBps) }),
       deliveryDays: a.deliveryDays,
       revisionsIncluded: a.revisionsIncluded,
-      pitch: a.pitch,
+      pitch: unlocked === 'all' || unlocked.has(id) ? a.pitch : maskIdentity(a.pitch, handles.get(id)),
       declineNote: a.declineNote ?? undefined,
       orderId: a.orderId ? String(a.orderId) : undefined,
       createdAt: (a as unknown as { createdAt: Date }).createdAt,
@@ -347,10 +359,10 @@ async function requireListedCreator(creatorId: string) {
   }
 }
 
-function creatorView(c: CampaignDocument, names: Names, brands: Map<string, string>, feeBps: number, mine: ApplicationDocument | null | undefined, detail: boolean) {
+function creatorView(c: CampaignDocument, names: Names, brands: Map<string, BrandBrief>, feeBps: number, mine: ApplicationDocument | null | undefined, detail: boolean) {
   return {
     ...baseView(c, names),
-    brand: { name: brands.get(String(c.buyerId)) ?? 'Brand' },
+    brand: brands.get(String(c.buyerId)) ?? { id: String(c.buyerId), name: 'Brand' },
     acceptingApplications: c.status === 'open' && c.applyBy > new Date(),
     closed: c.status !== 'open',
     budget: budgetForCreators(c, feeBps),
@@ -359,7 +371,19 @@ function creatorView(c: CampaignDocument, names: Names, brands: Map<string, stri
   };
 }
 
-export async function listOpenCampaigns(creatorId: string, query: Page & { category?: string; niche?: string; q?: string }) {
+/** Posts as this creator sees them, in the order given. */
+export async function campaignsForCreator(creatorId: string, rows: CampaignDocument[], detail: boolean) {
+  const [names, brands, mine, { platformFeeBps }] = await Promise.all([
+    catalogNames(),
+    brandBriefs(rows.map((r) => r.buyerId)),
+    CampaignApplicationModel.find({ creatorId, campaignId: { $in: rows.map((r) => r._id) } }),
+    getPlatformSettings(),
+  ]);
+  const mineBy = new Map(mine.map((a) => [String(a.campaignId), a]));
+  return rows.map((c) => creatorView(c, names, brands, platformFeeBps, mineBy.get(String(c._id)), detail));
+}
+
+export async function listOpenCampaigns(creatorId: string, query: Page & { category?: string; niche?: string; q?: string; brand?: string }) {
   await requireListedCreator(creatorId);
   const filter: Record<string, unknown> = { status: 'open', applyBy: { $gt: new Date() } };
   if (query.category) {
@@ -373,22 +397,17 @@ export async function listOpenCampaigns(creatorId: string, query: Page & { categ
     filter.nicheIds = niche._id;
   }
   if (query.q) filter.title = new RegExp(escapeRegex(query.q), 'i');
+  if (query.brand) {
+    const brandId = oid(query.brand);
+    if (!brandId) return { data: [], pagination: pagination(query, 0) };
+    filter.buyerId = brandId;
+  }
 
-  const [rows, total, names, { platformFeeBps }] = await Promise.all([
+  const [rows, total] = await Promise.all([
     CampaignModel.find(filter).sort({ approvedAt: -1, _id: -1 }).skip((query.page - 1) * query.limit).limit(query.limit),
     CampaignModel.countDocuments(filter),
-    catalogNames(),
-    getPlatformSettings(),
   ]);
-  const [brands, mine] = await Promise.all([
-    brandNames(rows.map((r) => r.buyerId)),
-    CampaignApplicationModel.find({ creatorId, campaignId: { $in: rows.map((r) => r._id) } }),
-  ]);
-  const mineBy = new Map(mine.map((a) => [String(a.campaignId), a]));
-  return {
-    data: rows.map((c) => creatorView(c, names, brands, platformFeeBps, mineBy.get(String(c._id)), false)),
-    pagination: pagination(query, total),
-  };
+  return { data: await campaignsForCreator(creatorId, rows, false), pagination: pagination(query, total) };
 }
 
 /** An open post, or any post the creator applied to. */
@@ -398,8 +417,8 @@ export async function getCampaignForCreator(creatorId: string, campaignId: strin
   const [campaign, mine] = await Promise.all([CampaignModel.findById(id), CampaignApplicationModel.findOne({ campaignId: id, creatorId })]);
   if (!campaign || (!mine && campaign.status !== 'open')) throw notFound();
   if (!mine) await requireListedCreator(creatorId);
-  const [names, brands, { platformFeeBps }] = await Promise.all([catalogNames(), brandNames([campaign.buyerId]), getPlatformSettings()]);
-  return { campaign: creatorView(campaign, names, brands, platformFeeBps, mine, true) };
+  const [view] = await campaignsForCreator(creatorId, [campaign], true);
+  return { campaign: view };
 }
 
 async function checkQuote(campaign: CampaignDocument, input: ApplicationInput) {
@@ -419,6 +438,7 @@ export async function applyToCampaign(creatorId: string, campaignId: string, inp
   if (!campaign || campaign.status !== 'open') throw notFound();
   if (campaign.applyBy <= new Date()) throw new AppError(409, 'APPLICATIONS_CLOSED', 'Applications for this post have closed');
   await checkQuote(campaign, input);
+  await assertNoIdentity(creatorId, { pitch: input.pitch });
 
   const existing = await CampaignApplicationModel.findOne({ campaignId: campaign._id, creatorId });
   let application: ApplicationDocument | null;
@@ -464,6 +484,7 @@ export async function updateApplication(creatorId: string, applicationId: string
   const campaign = await CampaignModel.findById(application.campaignId);
   if (!campaign || campaign.status !== 'open') throw new AppError(409, 'INVALID_CAMPAIGN_STATE', 'This post is closed');
   await checkQuote(campaign, input);
+  await assertNoIdentity(creatorId, { pitch: input.pitch });
   const updated = await CampaignApplicationModel.findOneAndUpdate({ _id: application._id, status: 'applied', orderId: { $exists: false } }, { $set: input }, { returnDocument: 'after' });
   if (!updated) throw new AppError(409, 'INVALID_APPLICATION_STATE', 'You can change an application only before the brand shortlists or decides on it');
   await audit({ action: 'campaign.application_updated', actorId: creatorId, actorRole: 'creator', targetType: 'campaignApplication', targetId: String(updated._id), metadata: { pricePaise: input.pricePaise } }, req);

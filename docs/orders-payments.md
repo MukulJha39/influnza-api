@@ -141,7 +141,7 @@ Full request and response details are in `api-reference.md`.
 What each side sees:
 
 - **Creators** see what they earn (`earningsPaise`), whether it has been paid out (`payoutStatus`), the brand's name and the brief. They never see the brand's contact details, the fee, the booking amount or the refund.
-- **Brands** see the price, fee, total, booking amount, balance, what they have paid and the refund, and the creator's name and Instagram handle. They never see the creator's contact details.
+- **Brands** see the price, fee, total, booking amount, balance, what they have paid and the refund, and the creator's name and Instagram username (once the booking amount is paid, and until the order is cancelled; see `discovery.md`). They never see the creator's contact details.
 - **Admins** see everything, including both sides' contact details, both payments, Razorpay ids, refund parts and refund errors.
 
 ## Payouts to creators

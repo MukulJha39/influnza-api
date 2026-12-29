@@ -1,14 +1,16 @@
 import { Router } from 'express';
 import { isValidObjectId } from 'mongoose';
 import { z } from 'zod';
+import { authenticate, requireAudience, requireRole } from '../../middlewares/authenticate';
 import { discoveryLimiter } from '../../middlewares/rateLimiters';
 import { AppError } from '../../utils/AppError';
 import { parse } from '../../utils/validation';
 import { LANGUAGES, INDIAN_STATES, PLATFORM_MAX_PRICE_PAISE } from '../catalog/catalog.constants';
+import { instagramIdentity } from '../creators/creatorIdentity';
 import { listCreatorReviews } from '../reviews/reviews.service';
 import { DISCOVERY_SORTS, getPublicCreator, isListedCreator, listedCities, searchCreators } from './discovery.service';
 
-/** /api/v1/discovery: public creator search and profiles. No sign-in needed. */
+/** /api/v1/discovery: public creator search and profiles. No sign-in needed, except to see an Instagram account. */
 const router = Router();
 router.use(discoveryLimiter);
 
@@ -59,6 +61,14 @@ router.get('/creators/:id', async (req, res) => {
   if (!creator) throw new AppError(404, 'NOT_FOUND', 'Creator not found');
   res.set('Cache-Control', 'public, max-age=60');
   res.json(creator);
+});
+
+/** The creator's Instagram username and link: only for a brand that paid a booking amount to them, or the creator. */
+router.get('/creators/:id/instagram', authenticate, requireRole('buyer', 'creator'), requireAudience('web'), async (req, res) => {
+  const id = String(req.params.id);
+  if (!isValidObjectId(id)) throw new AppError(404, 'NOT_FOUND', 'Creator not found');
+  res.set('Cache-Control', 'private, no-store');
+  res.json({ instagram: await instagramIdentity(req.auth!, id) });
 });
 
 const reviewsQuery = z.object({

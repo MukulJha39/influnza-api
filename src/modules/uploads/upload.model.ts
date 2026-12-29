@@ -23,10 +23,23 @@ export const UPLOAD_URL_SECONDS = 60 * 60;
  */
 export const UPLOAD_STATUSES = ['pending', 'attached', 'deleted'] as const;
 
+/** draft: a file for an order; the others are single images shown on the website */
+export const IMAGE_PURPOSES = ['brand_logo', 'campaign_cover'] as const;
+export type ImagePurpose = (typeof IMAGE_PURPOSES)[number];
+export const MAX_WEBSITE_IMAGE_BYTES = 8 * 1024 * 1024;
+
+function isDraft(this: unknown): boolean {
+  return ((this as { purpose?: string }).purpose ?? 'draft') === 'draft';
+}
+
 const uploadSchema = new Schema(
   {
-    orderId: { type: Types.ObjectId, ref: 'Order', required: true },
-    creatorId: { type: Types.ObjectId, ref: 'User', required: true },
+    purpose: { type: String, enum: ['draft', ...IMAGE_PURPOSES], required: true, default: 'draft' },
+    /** Draft uploads only */
+    orderId: { type: Types.ObjectId, ref: 'Order', required: isDraft },
+    creatorId: { type: Types.ObjectId, ref: 'User', required: isDraft },
+    /** Website images only: who uploaded it */
+    ownerId: { type: Types.ObjectId, ref: 'User' },
     key: { type: String, required: true },
     fileName: { type: String, required: true, maxlength: 200 },
     contentType: { type: String, required: true },
@@ -39,6 +52,7 @@ const uploadSchema = new Schema(
 );
 uploadSchema.index({ key: 1 }, { unique: true });
 uploadSchema.index({ orderId: 1, status: 1 });
+uploadSchema.index({ ownerId: 1, status: 1 });
 uploadSchema.index({ status: 1, expiresAt: 1 });
 
 export type UploadDocument = HydratedDocumentFromSchema<typeof uploadSchema>;
