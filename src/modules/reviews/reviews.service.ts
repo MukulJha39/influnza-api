@@ -2,9 +2,11 @@ import type { Request } from 'express';
 import { Types, isValidObjectId } from 'mongoose';
 import { AppError } from '../../utils/AppError';
 import { audit } from '../audit/audit.service';
+import { handlesOf } from '../creators/creatorIdentity';
 import { CreatorProfileModel } from '../creators/creatorProfile.model';
 import { notify } from '../notifications/notifications.service';
 import { OrderModel, type OrderDocument } from '../orders/orders.models';
+import { maskIdentity } from '../social/contactDetails';
 import { UserModel } from '../users/user.model';
 import { REVIEW_WINDOW_DAYS, ReviewModel, type ReviewDocument } from './review.model';
 
@@ -109,6 +111,7 @@ export async function listCreatorReviews(creatorId: string, query: { page: numbe
   ]);
   const brands = await UserModel.find({ _id: { $in: rows.map((r) => r.buyerId) } }).select('name').lean();
   const name = new Map(brands.map((b) => [String(b._id), b.name]));
+  const handles = (await handlesOf([creatorId])).get(creatorId);
   const breakdown = await ReviewModel.aggregate<{ _id: number; count: number }>([{ $match: filter }, { $group: { _id: '$rating', count: { $sum: 1 } } }]);
   return {
     rating: profile?.rating?.count ? { average: profile.rating.average, count: profile.rating.count } : { count: 0 },
@@ -116,8 +119,9 @@ export async function listCreatorReviews(creatorId: string, query: { page: numbe
     data: rows.map((r) => ({
       id: String(r._id),
       rating: r.rating,
-      comment: r.comment,
-      serviceTitle: r.serviceTitle,
+      // Reviewers know the Instagram account; everyone else reading this does not
+      comment: maskIdentity(r.comment, handles),
+      serviceTitle: maskIdentity(r.serviceTitle, handles),
       brand: shortName(name.get(String(r.buyerId))),
       createdAt: r.createdAt,
     })),

@@ -297,7 +297,7 @@ adminOrdersRouter.get('/', ...adminOnly, async (req, res) => {
     OrderModel.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
     OrderModel.countDocuments(filter),
   ]);
-  const { creators, buyers } = await namesFor(orders);
+  const { creators, buyers } = await namesFor(orders, 'admin');
   res.json({
     data: orders.map((o) => orderSummary(o, 'admin', creators, buyers)),
     pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
@@ -317,7 +317,7 @@ adminOrdersRouter.get('/:id', ...adminOnly, async (req, res) => {
   const order = isValidObjectId(id) ? await OrderModel.findById(id) : null;
   if (!order) throw new AppError(404, 'NOT_FOUND', 'Order not found');
   const [{ creators, buyers }, payments, people] = await Promise.all([
-    namesFor([order]),
+    namesFor([order], 'admin'),
     PaymentModel.find({ $or: [{ _id: order.paymentId }, { orderId: order._id }] }).sort({ createdAt: 1 }).lean(),
     UserModel.find({ _id: { $in: [order.buyerId, order.creatorId] } }).select('name email phone').lean(),
   ]);
@@ -353,13 +353,13 @@ const adminCancelSchema = z
 adminOrdersRouter.post('/:id/cancel', ...adminOnly, async (req, res) => {
   const input = parse(adminCancelSchema, req.body);
   const order = await adminCancel(String(req.params.id), req.auth!.userId, input, req);
-  const { creators, buyers } = await namesFor([order]);
+  const { creators, buyers } = await namesFor([order], 'admin');
   res.json({ order: orderDetail(order, 'admin', creators, buyers) });
 });
 
 adminOrdersRouter.post('/:id/retry-refund', ...adminOnly, async (req, res) => {
   const order = await adminRetryRefund(String(req.params.id), req.auth!.userId, req);
-  const { creators, buyers } = await namesFor([order]);
+  const { creators, buyers } = await namesFor([order], 'admin');
   res.json({ order: orderDetail(order, 'admin', creators, buyers) });
 });
 

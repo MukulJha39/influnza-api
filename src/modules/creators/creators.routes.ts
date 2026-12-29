@@ -8,6 +8,7 @@ import { audit } from '../audit/audit.service';
 import { INDIAN_STATES, LANGUAGES } from '../catalog/catalog.constants';
 import { NicheModel } from '../catalog/catalog.models';
 import { InstagramConnectionModel } from '../instagram/instagramConnection.model';
+import { assertNoIdentity } from './creatorIdentity';
 import {
   BIO_MAX_LENGTH,
   MAX_LANGUAGES,
@@ -82,6 +83,8 @@ router.put('/me', ...creatorOnly, async (req, res) => {
       ]);
     }
   }
+
+  await assertNoIdentity(userId, { bio: input.bio });
 
   const profile = await getOrCreateCreatorProfile(userId);
   const now = new Date();

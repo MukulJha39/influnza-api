@@ -1157,7 +1157,7 @@
                   "key": "q",
                   "value": "",
                   "disabled": true,
-                  "description": "Creator name, Instagram handle, city or niche name"
+                  "description": "Creator name, city or niche name. Instagram usernames are not searched"
                 },
                 {
                   "key": "niche",
@@ -1318,7 +1318,7 @@
                 }
               ]
             },
-            "description": "Public. Returns the profile, Instagram numbers, active services (cheapest first) and up to 9 recent posts (creators connected through Instagram only). Contact details are never included. Responses may be cached for 60 seconds.\n\nAccess: Public",
+            "description": "Public. Returns the profile, Instagram numbers, active services (cheapest first) and up to 9 recent posts (creators connected through Instagram only). The Instagram username, links to the account and contact details are never included, and are masked with `•••` in the bio, services and captions. Responses may be cached for 60 seconds.\n\nAccess: Public",
             "auth": {
               "type": "noauth"
             }
@@ -1335,6 +1335,33 @@
               }
             }
           ]
+        },
+        {
+          "name": "GET /discovery/creators/{id}/instagram · A creator's Instagram username, once booked",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/discovery/creators/:id/instagram",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "discovery",
+                "creators",
+                ":id",
+                "instagram"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{listedCreatorId}}",
+                  "description": "Creator id (`id` from the search results)"
+                }
+              ]
+            },
+            "description": "Unlocked for a brand that has paid a booking amount to this creator (an order that is not cancelled), and for the creator themselves. Everyone else gets `unlocked: false` and nothing more. Phone and email are never returned.\n\nAccess: Signed-in creator or buyer"
+          }
         },
         {
           "name": "GET /discovery/filters · Cities that have listed creators",
@@ -2670,7 +2697,7 @@
                 }
               ]
             },
-            "description": "Each application's `pricePaise` is what the brand would pay (the platform fee is built in and never shown). Withdrawn applications are left out.\n\nAccess: Buyer"
+            "description": "Each application's `pricePaise` is what the brand would pay (the platform fee is built in and never shown). Withdrawn applications are left out. `username` is present only for creators the brand has already booked.\n\nAccess: Buyer"
           },
           "event": [
             {
@@ -2858,6 +2885,12 @@
                   "value": "",
                   "disabled": true,
                   "description": "Niche slug"
+                },
+                {
+                  "key": "brand",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Only this brand's posts (user id)"
                 },
                 {
                   "key": "q",
@@ -3070,6 +3103,744 @@
               ]
             },
             "description": "Access: Creator"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Feed",
+      "description": "Brands see listed creators in their niches; approved creators see open campaign posts in theirs. Follows, likes, saves and comments between the two",
+      "item": [
+        {
+          "name": "GET /feed · One page of the signed-in person's feed",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/feed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "feed"
+              ],
+              "query": [
+                {
+                  "key": "tab",
+                  "value": "for_you",
+                  "disabled": true,
+                  "description": "`for_you` \\\\| `following` \\\\| `saved`"
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "disabled": true,
+                  "description": "nextCursor from the previous page"
+                },
+                {
+                  "key": "limit",
+                  "value": "8",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Niche matches first, then posts open to every niche (creators), then suggestions. Every page is ranked as of the first one, so new posts do not shift the list while scrolling.\n\nAccess: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "GET /feed/rail · Followed accounts with new content, and suggestions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/feed/rail",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "feed",
+                "rail"
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "GET /follows/followers · The signed-in person's followers, latest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/follows/followers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "follows",
+                "followers"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "GET /follows/following · Accounts the signed-in person follows, latest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/follows/following",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "follows",
+                "following"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "GET /follows/{userId} · Whether you follow an account, and its counts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/follows/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "follows",
+                ":userId"
+              ],
+              "variable": [
+                {
+                  "key": "userId",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "PUT /follows/{userId} · Follow an account",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/follows/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "follows",
+                ":userId"
+              ],
+              "variable": [
+                {
+                  "key": "userId",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Brands follow listed creators and approved creators follow brands. Safe to repeat.\n\nAccess: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "DELETE /follows/{userId} · Unfollow an account",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/follows/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "follows",
+                ":userId"
+              ],
+              "variable": [
+                {
+                  "key": "userId",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "GET /engagement/{type}/{id} · Likes and comments on a creator or campaign post",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/engagement/:type/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "engagement",
+                ":type",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "",
+                  "description": ""
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Brands can open listed creators; approved creators can open posts that are open or that they applied to; owners can open their own.\n\nAccess: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "PUT /engagement/{type}/{id}/like · Like (safe to repeat)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/engagement/:type/:id/like",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "engagement",
+                ":type",
+                ":id",
+                "like"
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "",
+                  "description": ""
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "DELETE /engagement/{type}/{id}/like · Undo a like",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/engagement/:type/:id/like",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "engagement",
+                ":type",
+                ":id",
+                "like"
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "",
+                  "description": ""
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "PUT /engagement/{type}/{id}/save · Save (safe to repeat)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/engagement/:type/:id/save",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "engagement",
+                ":type",
+                ":id",
+                "save"
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "",
+                  "description": ""
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "DELETE /engagement/{type}/{id}/save · Undo a save",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/engagement/:type/:id/save",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "engagement",
+                ":type",
+                ":id",
+                "save"
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "",
+                  "description": ""
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "GET /engagement/{type}/{id}/comments · Comments, newest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/engagement/:type/:id/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "engagement",
+                ":type",
+                ":id",
+                "comments"
+              ],
+              "query": [
+                {
+                  "key": "before",
+                  "value": "",
+                  "disabled": true,
+                  "description": "nextBefore from the previous page"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "",
+                  "description": ""
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "POST /engagement/{type}/{id}/comments · Write a comment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/engagement/:type/:id/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "engagement",
+                ":type",
+                ":id",
+                "comments"
+              ],
+              "variable": [
+                {
+                  "key": "type",
+                  "value": "",
+                  "description": ""
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Love this brief! Is travel covered?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /engagement/comments/{id} · Delete a comment",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/engagement/comments/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "engagement",
+                "comments",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "By its author, or by the owner of the profile or post it is on.\n\nAccess: Signed-in creator or buyer"
+          }
+        },
+        {
+          "name": "POST /engagement/comments/{id}/report · Report a comment to our team",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/engagement/comments/:id/report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "engagement",
+                "comments",
+                ":id",
+                "report"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Signed-in creator or buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"spam\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Brands",
+      "description": "A brand's own profile (its niches drive its feed) and its public page",
+      "item": [
+        {
+          "name": "GET /brands/me · The brand's own profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/brands/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "brands",
+                "me"
+              ]
+            },
+            "description": "Access: Buyer"
+          }
+        },
+        {
+          "name": "PUT /brands/me · Save the brand profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/brands/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "brands",
+                "me"
+              ]
+            },
+            "description": "Access: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"about\": \"Rainwear for city life.\",\n  \"website\": \"https://example.com\",\n  \"city\": \"Mumbai\",\n  \"nicheIds\": [\n    \"{{nicheId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /brands/{id} · A brand's public page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/brands/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "brands",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Access: Public",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "POST /uploads/images · Start uploading a logo or campaign cover",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/uploads/images",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "uploads",
+                "images"
+              ]
+            },
+            "description": "Access: Buyer",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"campaign_cover\",\n  \"fileName\": \"cover.jpg\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 204800\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin comments",
+      "description": "Reported and hidden comments",
+      "item": [
+        {
+          "name": "GET /admin/comments · Comments, most reported or newest first",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/comments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "comments"
+              ],
+              "query": [
+                {
+                  "key": "filter",
+                  "value": "all",
+                  "disabled": true,
+                  "description": "`all` \\\\| `reported` \\\\| `hidden`"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true,
+                  "description": "integer"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true,
+                  "description": "integer"
+                }
+              ]
+            },
+            "description": "Access: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH /admin/comments/{id} · Hide or keep a comment",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/comments/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "comments",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "Either decision settles the comment's open reports.\n\nAccess: Admin",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hidden\": true,\n  \"reason\": \"Abusive language\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           }
         }
       ]
