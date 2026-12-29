@@ -7,6 +7,7 @@ import { parse } from '../../utils/validation';
 import { audit } from '../audit/audit.service';
 import { PLATFORM_MAX_PRICE_PAISE, PLATFORM_MIN_PRICE_PAISE } from '../catalog/catalog.constants';
 import { ServiceCategoryModel } from '../catalog/catalog.models';
+import { assertNoIdentity } from '../creators/creatorIdentity';
 import {
   CreatorServiceModel,
   MAX_DELIVERY_DAYS,
@@ -96,6 +97,7 @@ router.post('/', ...creatorOnly, async (req, res) => {
   const input = parse(createSchema, req.body);
   const creatorId = req.auth!.userId;
   await checkCategoryAndPrice(input.categoryId, input.pricePaise);
+  await assertNoIdentity(creatorId, { title: input.title, description: input.description });
 
   const count = await CreatorServiceModel.countDocuments({ creatorId, status: { $ne: 'archived' } });
   if (count >= MAX_SERVICES_PER_CREATOR) {
@@ -115,6 +117,7 @@ router.put('/:id', ...creatorOnly, async (req, res) => {
   if (input.categoryId !== undefined || input.pricePaise !== undefined) {
     await checkCategoryAndPrice(input.categoryId ?? String(service.categoryId), input.pricePaise ?? service.pricePaise);
   }
+  await assertNoIdentity(creatorId, { title: input.title, description: input.description });
   const previousPrice = service.pricePaise;
   service.set(input);
   await service.save();

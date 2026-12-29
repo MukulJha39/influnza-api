@@ -18,6 +18,7 @@ Brands post a requirement, an admin approves it, and listed creators apply with 
 | `categoryId` | An active service category (the type of content) |
 | `description` | 30–3,000 characters: the brief the hired creator works from |
 | `links` | Up to 5 `https` links (product page, references) |
+| `coverUploadId` | Optional cover image for the feed (see `feed.md`) |
 | `nicheIds`, `languages`, `city` | Optional targeting, shown to creators |
 | `budgetMinPaise`, `budgetMaxPaise` | Optional, per creator, in what the brand pays (fee included) |
 | `applyBy` | In the future and at most 60 days ahead |

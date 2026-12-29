@@ -4,6 +4,8 @@ import { NicheModel, ServiceCategoryModel } from '../catalog/catalog.models';
 import { CreatorProfileModel } from '../creators/creatorProfile.model';
 import { InstagramMediaSnapshotModel } from '../instagram/instagramSnapshots.model';
 import { CreatorServiceModel } from '../services/creatorService.model';
+import { maskIdentity } from '../social/contactDetails';
+import { FollowModel } from '../social/social.models';
 import { creatorPriceRange, getPlatformSettings, listPriceFor } from '../settings/platformSettings';
 
 /**
@@ -40,11 +42,10 @@ interface NamedRef {
   name: string;
 }
 
+/** Never the username or a link: brands get those after booking (creatorIdentity.ts). */
 export interface PublicInstagram {
   /** "instagram": numbers synced from the connected account; "manual": followers stated by the creator and checked by our team */
   source: 'instagram' | 'manual';
-  username?: string;
-  profileUrl?: string;
   profilePictureUrl?: string;
   followersCount?: number;
   engagementRateBp?: number;
@@ -67,7 +68,7 @@ export interface CreatorCard {
   rating: { average?: number; count: number };
 }
 
-/** Instagram connection fields that may be shown publicly (never ids or tokens). */
+/** Instagram connection fields the pipeline needs (never tokens). igUserId and username are for internal use only. */
 const PUBLIC_CONNECTION_FIELDS = {
   _id: 0,
   status: 1,
@@ -146,11 +147,12 @@ function bioExcerpt(bio: string | undefined, max = 160): string | undefined {
   return `${flat.slice(0, max).replace(/\s+\S*$/, '')}…`;
 }
 
-function instagramUrl(username: string | undefined): string | undefined {
-  return username ? `https://www.instagram.com/${username}/` : undefined;
+/** The creator's own usernames, to mask in their public text. */
+export function rowHandles(row: Pick<ListedRow, 'ig' | 'manualVerification'>): Array<string | undefined> {
+  return [row.ig?.username, row.manualVerification?.instagramHandle];
 }
 
-interface ListedRow {
+export interface ListedRow {
   userId: Types.ObjectId;
   bio?: string;
   city?: string;
@@ -182,7 +184,7 @@ interface ListedRow {
 }
 
 /** Niche and category names by id. Both lists are small, so they are read whole. */
-async function catalogNames() {
+export async function catalogNames() {
   const [niches, categories] = await Promise.all([
     NicheModel.find().select('slug name active').lean(),
     ServiceCategoryModel.find().select('slug name').lean(),
@@ -206,28 +208,23 @@ function publicInstagram(row: ListedRow): PublicInstagram {
   if (row.fromInstagram && row.ig) {
     return {
       source: 'instagram',
-      username: row.ig.username,
-      profileUrl: instagramUrl(row.ig.username),
       profilePictureUrl: row.ig.profilePictureUrl,
       followersCount: row.ig.followersCount,
       engagementRateBp: row.ig.engagementRateBp,
     };
   }
-  const handle = row.manualVerification?.instagramHandle;
   return {
     source: 'manual',
-    username: handle,
-    profileUrl: instagramUrl(handle),
     followersCount: row.followers ?? undefined,
   };
 }
 
-function toCard(row: ListedRow, names: Names, feeBps: number): CreatorCard {
+export function toCard(row: ListedRow, names: Names, feeBps: number): CreatorCard {
   const categoryIds = [...new Set(row.services.map((s) => String(s.categoryId)))];
   return {
     id: String(row.userId),
     name: row.user.name,
-    bio: bioExcerpt(row.bio),
+    bio: bioExcerpt(maskIdentity(row.bio, rowHandles(row))),
     city: row.city,
     state: row.state,
     languages: row.languages ?? [],
@@ -283,16 +280,14 @@ export async function searchCreators(query: DiscoveryQuery) {
   const pipeline = listedCreatorsPipeline(firstMatch);
 
   if (query.q) {
-    // Name, Instagram handle, city or niche name
-    const pattern = new RegExp(escapeRegex(query.q.replace(/^@/, '')), 'i');
+    // Name, city or niche name. Never the Instagram username: a match would give it away
+    const pattern = new RegExp(escapeRegex(query.q), 'i');
     const nicheIds = (await NicheModel.find({ name: pattern, active: true }).select('_id').lean()).map((n) => n._id);
     pipeline.push({
       $match: {
         $or: [
           { 'user.name': pattern },
           { city: pattern },
-          { $and: [{ fromInstagram: true }, { 'ig.username': pattern }] },
-          { $and: [{ fromInstagram: false }, { 'manualVerification.instagramHandle': pattern }] },
           ...(nicheIds.length ? [{ nicheIds: { $in: nicheIds } }] : []),
         ],
       },
@@ -361,8 +356,10 @@ export async function getPublicCreator(userId: string) {
   ]);
   if (!row) return null;
 
-  const [names, services, media, { platformFeeBps }] = await Promise.all([
+  const [names, followers, following, services, media, { platformFeeBps }] = await Promise.all([
     catalogNames(),
+    FollowModel.countDocuments({ followeeId: row.userId }),
+    FollowModel.countDocuments({ followerId: row.userId }),
     CreatorServiceModel.find({ creatorId: row.userId, status: 'active' })
       .sort({ pricePaise: 1, createdAt: 1 })
       .select('categoryId title description pricePaise deliveryDays revisionsIncluded')
@@ -371,24 +368,27 @@ export async function getPublicCreator(userId: string) {
       ? InstagramMediaSnapshotModel.find({ igUserId: row.ig.igUserId })
           .sort({ postedAt: -1 })
           .limit(RECENT_MEDIA_LIMIT)
-          .select('-_id igMediaId caption mediaType mediaProductType permalink thumbnailUrl mediaUrl postedAt likeCount commentsCount')
+          .select('caption mediaType mediaProductType thumbnailUrl mediaUrl postedAt likeCount commentsCount')
           .lean()
       : [],
     getPlatformSettings(),
   ]);
 
   const instagram = publicInstagram(row);
+  const handles = rowHandles(row);
   return {
     creator: {
       id: String(row.userId),
       name: row.user.name,
-      bio: row.bio,
+      bio: maskIdentity(row.bio, handles),
       city: row.city,
       state: row.state,
       languages: row.languages ?? [],
       niches: nicheRefs(row.nicheIds, names),
       joinedAt: row.user.createdAt,
       rating: ratingOf(row),
+      /** Follows on Influenzaa, not Instagram */
+      community: { followers, following },
       instagram:
         instagram.source === 'instagram'
           ? {
@@ -405,14 +405,14 @@ export async function getPublicCreator(userId: string) {
     services: services.map((s) => ({
       id: String(s._id),
       category: names.categories.get(String(s.categoryId)) ?? null,
-      title: s.title,
-      description: s.description,
+      title: maskIdentity(s.title, handles),
+      description: maskIdentity(s.description, handles),
       // Listed price: the platform fee is included, never shown on its own
       pricePaise: listPriceFor(s.pricePaise, platformFeeBps),
       deliveryDays: s.deliveryDays,
       revisionsIncluded: s.revisionsIncluded,
     })),
-    recentMedia: media.map((m) => ({ ...m, caption: m.caption ? bioExcerpt(m.caption, 200) : undefined })),
+    recentMedia: media.map(({ _id, ...m }) => ({ ...m, id: String(_id), caption: m.caption ? bioExcerpt(maskIdentity(m.caption, handles), 200) : undefined })),
   };
 }
 

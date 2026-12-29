@@ -67,6 +67,7 @@ Import `postman/Influenzaa.postman_collection.json` and `postman/Influenzaa.loca
 | GET | [`/discovery/creators`](#get-discoverycreators) | Public | Search listed creators |
 | GET | [`/discovery/creators/{id}/reviews`](#get-discoverycreatorsidreviews) | Public | A listed creator's reviews |
 | GET | [`/discovery/creators/{id}`](#get-discoverycreatorsid) | Public | A listed creator's public profile |
+| GET | [`/discovery/creators/{id}/instagram`](#get-discoverycreatorsidinstagram) | Signed-in creator or buyer | A creator's Instagram username, once booked |
 | GET | [`/discovery/filters`](#get-discoveryfilters) | Public | Cities that have listed creators |
 | GET | [`/cart`](#get-cart) | Buyer | The brand's cart with live prices, availability and totals |
 | POST | [`/cart/items`](#post-cartitems) | Buyer | Add a service to the cart |
@@ -134,6 +135,28 @@ Import `postman/Influenzaa.postman_collection.json` and `postman/Influenzaa.loca
 | GET | [`/admin/campaigns/{id}`](#get-admincampaignsid) | Admin | One post with every application (creator price and listed price) |
 | POST | [`/admin/campaigns/{id}/review`](#post-admincampaignsidreview) | Admin | Approve or reject a post waiting for review |
 | POST | [`/admin/campaigns/{id}/close`](#post-admincampaignsidclose) | Admin | Close (remove) a post |
+| GET | [`/feed`](#get-feed) | Signed-in creator or buyer | One page of the signed-in person's feed |
+| GET | [`/feed/rail`](#get-feedrail) | Signed-in creator or buyer | Followed accounts with new content, and suggestions |
+| GET | [`/follows/followers`](#get-followsfollowers) | Signed-in creator or buyer | The signed-in person's followers, latest first |
+| GET | [`/follows/following`](#get-followsfollowing) | Signed-in creator or buyer | Accounts the signed-in person follows, latest first |
+| GET | [`/follows/{userId}`](#get-followsuserid) | Signed-in creator or buyer | Whether you follow an account, and its counts |
+| PUT | [`/follows/{userId}`](#put-followsuserid) | Signed-in creator or buyer | Follow an account |
+| DELETE | [`/follows/{userId}`](#delete-followsuserid) | Signed-in creator or buyer | Unfollow an account |
+| GET | [`/engagement/{type}/{id}`](#get-engagementtypeid) | Signed-in creator or buyer | Likes and comments on a creator or campaign post |
+| PUT | [`/engagement/{type}/{id}/like`](#put-engagementtypeidlike) | Signed-in creator or buyer | Like (safe to repeat) |
+| DELETE | [`/engagement/{type}/{id}/like`](#delete-engagementtypeidlike) | Signed-in creator or buyer | Undo a like |
+| PUT | [`/engagement/{type}/{id}/save`](#put-engagementtypeidsave) | Signed-in creator or buyer | Save (safe to repeat) |
+| DELETE | [`/engagement/{type}/{id}/save`](#delete-engagementtypeidsave) | Signed-in creator or buyer | Undo a save |
+| GET | [`/engagement/{type}/{id}/comments`](#get-engagementtypeidcomments) | Signed-in creator or buyer | Comments, newest first |
+| POST | [`/engagement/{type}/{id}/comments`](#post-engagementtypeidcomments) | Signed-in creator or buyer | Write a comment |
+| DELETE | [`/engagement/comments/{id}`](#delete-engagementcommentsid) | Signed-in creator or buyer | Delete a comment |
+| POST | [`/engagement/comments/{id}/report`](#post-engagementcommentsidreport) | Signed-in creator or buyer | Report a comment to our team |
+| GET | [`/brands/me`](#get-brandsme) | Buyer | The brand's own profile |
+| PUT | [`/brands/me`](#put-brandsme) | Buyer | Save the brand profile |
+| GET | [`/brands/{id}`](#get-brandsid) | Public | A brand's public page |
+| POST | [`/uploads/images`](#post-uploadsimages) | Buyer | Start uploading a logo or campaign cover |
+| GET | [`/admin/comments`](#get-admincomments) | Admin | Comments, most reported or newest first |
+| PATCH | [`/admin/comments/{id}`](#patch-admincommentsid) | Admin | Hide or keep a comment |
 | GET | [`/contact`](#get-contact) | Public | Business contact details and message topics |
 | POST | [`/contact`](#post-contact) | Public | Send a message to the team |
 | GET | [`/admin/contact-messages`](#get-admincontact-messages) | Admin | Contact messages, newest first |
@@ -739,7 +762,7 @@ Public; no sign-in needed. Only listed creators are returned: active account, ap
 
 | Parameter | In | Type | Required | Notes |
 | --- | --- | --- | --- | --- |
-| `q` | query | string | no | Creator name, Instagram handle, city or niche name; max length 60 |
+| `q` | query | string | no | Creator name, city or niche name. Instagram usernames are not searched; max length 60 |
 | `niche` | query | string | no | Niche slug from GET /catalog |
 | `category` | query | string | no | Service category slug from GET /catalog |
 | `city` | query | string | no | Whole city name, any case (see GET /discovery/filters) |
@@ -780,7 +803,7 @@ Public. Visible reviews, newest first, with the rating breakdown. Brands are sho
 
 **A listed creator's public profile** · Access: Public
 
-Public. Returns the profile, Instagram numbers, active services (cheapest first) and up to 9 recent posts (creators connected through Instagram only). Contact details are never included. Responses may be cached for 60 seconds.
+Public. Returns the profile, Instagram numbers, active services (cheapest first) and up to 9 recent posts (creators connected through Instagram only). The Instagram username, links to the account and contact details are never included, and are masked with `•••` in the bio, services and captions. Responses may be cached for 60 seconds.
 
 | Parameter | In | Type | Required | Notes |
 | --- | --- | --- | --- | --- |
@@ -790,6 +813,21 @@ Public. Returns the profile, Instagram numbers, active services (cheapest first)
 | --- | --- |
 | 200 | `{ creator, services, recentMedia }` |
 | 404 | `NOT_FOUND`: unknown id, or the creator is not listed |
+
+### GET /discovery/creators/{id}/instagram
+
+**A creator's Instagram username, once booked** · Access: Signed-in creator or buyer
+
+Unlocked for a brand that has paid a booking amount to this creator (an order that is not cancelled), and for the creator themselves. Everyone else gets `unlocked: false` and nothing more. Phone and email are never returned.
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | path | string | yes | Creator id (`id` from the search results) |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ instagram: { unlocked, username?, profileUrl? } }` |
+| 404 | `NOT_FOUND`: not a valid id |
 
 ### GET /discovery/filters
 
@@ -1532,6 +1570,7 @@ Request body (JSON):
 | `budgetMaxPaise` | integer | no |  |
 | `applyBy` | string | yes | At least an hour and at most 60 days ahead; date-time |
 | `creatorsNeeded` | integer | no | min 1, max 20, default `1` |
+| `coverUploadId` | string | no | From POST /uploads/images; null removes the cover |
 
 ```json
 {
@@ -1580,7 +1619,7 @@ Request body (JSON):
 
 **One of the brand's posts with its applications** · Access: Buyer
 
-Each application's `pricePaise` is what the brand would pay (the platform fee is built in and never shown). Withdrawn applications are left out.
+Each application's `pricePaise` is what the brand would pay (the platform fee is built in and never shown). Withdrawn applications are left out. `username` is present only for creators the brand has already booked.
 
 | Parameter | In | Type | Required | Notes |
 | --- | --- | --- | --- | --- |
@@ -1588,7 +1627,7 @@ Each application's `pricePaise` is what the brand would pay (the platform fee is
 
 | Status | Meaning |
 | --- | --- |
-| 200 | `{ campaign, applications: [{ id, status, creator: { id, name, username, profilePictureUrl, city, rating, listed }, pricePaise, deliveryDays, revisionsIncluded, pitch, declineNote?, orderId?, createdAt }] }` |
+| 200 | `{ campaign, applications: [{ id, status, creator: { id, name, username?, profilePictureUrl, city, rating, listed }, pricePaise, deliveryDays, revisionsIncluded, pitch, declineNote?, orderId?, createdAt }] }` |
 | 404 | Not found |
 
 ### PUT /campaigns/mine/{id}
@@ -1616,6 +1655,7 @@ Request body (JSON):
 | `budgetMaxPaise` | integer | no |  |
 | `applyBy` | string | yes | At least an hour and at most 60 days ahead; date-time |
 | `creatorsNeeded` | integer | no | min 1, max 20, default `1` |
+| `coverUploadId` | string | no | From POST /uploads/images; null removes the cover |
 
 ```json
 {
@@ -1697,6 +1737,7 @@ Approved posts still taking applications, newest first. `budget` is in creator p
 | --- | --- | --- | --- | --- |
 | `category` | query | string | no | Category slug |
 | `niche` | query | string | no | Niche slug |
+| `brand` | query | string | no | Only this brand's posts (user id) |
 | `q` | query | string | no | Words in the title; max length 80 |
 | `page` | query | integer | no | default `1` |
 | `limit` | query | integer | no | max 50, default `20` |
@@ -1811,6 +1852,390 @@ Request body (JSON):
 | --- | --- |
 | 200 | `{ application }` |
 | 409 | INVALID_APPLICATION_STATE |
+
+## Feed
+
+Brands see listed creators in their niches; approved creators see open campaign posts in theirs. Follows, likes, saves and comments between the two
+
+### GET /feed
+
+**One page of the signed-in person's feed** · Access: Signed-in creator or buyer
+
+Niche matches first, then posts open to every niche (creators), then suggestions. Every page is ranked as of the first one, so new posts do not shift the list while scrolling.
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `tab` | query | `for_you` \| `following` \| `saved` | no | default `"for_you"` |
+| `cursor` | query | string | no | nextCursor from the previous page |
+| `limit` | query | integer | no | max 20, default `8` |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ items: [{ type, id, reason, following, engagement, creator?, media?, campaign? }], nextCursor, needsNiches }` |
+| 400 | INVALID_CURSOR |
+| 403 | CREATOR_NOT_LISTED |
+
+### GET /feed/rail
+
+**Followed accounts with new content, and suggestions** · Access: Signed-in creator or buyer
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ stories: [{ id, name, imageUrl, detail, hasNew }], suggestions: [{ id, name, imageUrl, detail }] }` |
+| 403 | CREATOR_NOT_LISTED |
+
+### GET /follows/followers
+
+**The signed-in person's followers, latest first** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `page` | query | integer | no | default `1` |
+| `limit` | query | integer | no | max 50, default `20` |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ data: [{ id, role, name, handle?, imageUrl, available, following, since }], counts, pagination }` |
+
+### GET /follows/following
+
+**Accounts the signed-in person follows, latest first** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `page` | query | integer | no | default `1` |
+| `limit` | query | integer | no | max 50, default `20` |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ data: [{ id, role, name, handle?, imageUrl, available, following, since }], counts, pagination }` |
+
+### GET /follows/{userId}
+
+**Whether you follow an account, and its counts** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `userId` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ following, counts: { followers, following } }` |
+
+### PUT /follows/{userId}
+
+**Follow an account** · Access: Signed-in creator or buyer
+
+Brands follow listed creators and approved creators follow brands. Safe to repeat.
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `userId` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ following, counts: { followers, following } }` |
+| 403 | CREATOR_NOT_LISTED |
+| 404 | Not found or not visible |
+
+### DELETE /follows/{userId}
+
+**Unfollow an account** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `userId` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ following, counts: { followers, following } }` |
+
+### GET /engagement/{type}/{id}
+
+**Likes and comments on a creator or campaign post** · Access: Signed-in creator or buyer
+
+Brands can open listed creators; approved creators can open posts that are open or that they applied to; owners can open their own.
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `type` | path | `creator` \| `campaign` | yes |  |
+| `id` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ engagement: { likes, comments, liked, saved }, isOwner }` |
+| 404 | Not found |
+
+### PUT /engagement/{type}/{id}/like
+
+**Like (safe to repeat)** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `type` | path | `creator` \| `campaign` | yes |  |
+| `id` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ engagement: { likes, comments, liked, saved } }` |
+| 403 | OWN_POST |
+| 404 | Not found |
+
+### DELETE /engagement/{type}/{id}/like
+
+**Undo a like** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `type` | path | `creator` \| `campaign` | yes |  |
+| `id` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ engagement: { likes, comments, liked, saved } }` |
+
+### PUT /engagement/{type}/{id}/save
+
+**Save (safe to repeat)** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `type` | path | `creator` \| `campaign` | yes |  |
+| `id` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ engagement: { likes, comments, liked, saved } }` |
+| 403 | OWN_POST |
+| 404 | Not found |
+
+### DELETE /engagement/{type}/{id}/save
+
+**Undo a save** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `type` | path | `creator` \| `campaign` | yes |  |
+| `id` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ engagement: { likes, comments, liked, saved } }` |
+
+### GET /engagement/{type}/{id}/comments
+
+**Comments, newest first** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `type` | path | `creator` \| `campaign` | yes |  |
+| `id` | path | string | yes |  |
+| `before` | query | string | no | nextBefore from the previous page |
+| `limit` | query | integer | no | max 50, default `20` |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ data: [{ id, body, author: { id, role, name, imageUrl, isOwner }, mine, canDelete, createdAt }], total, nextBefore }` |
+| 404 | Not found |
+
+### POST /engagement/{type}/{id}/comments
+
+**Write a comment** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `type` | path | `creator` \| `campaign` | yes |  |
+| `id` | path | string | yes |  |
+
+Request body (JSON):
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `body` | string | yes | min length 1, max length 500 |
+
+```json
+{
+  "body": "Love this brief! Is travel covered?"
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| 201 | `{ comment }` |
+| 400 | VALIDATION_ERROR or CONTACT_DETAILS_NOT_ALLOWED (phone, email, link or messaging app) |
+| 404 | Not found |
+| 409 | DUPLICATE_COMMENT |
+
+### DELETE /engagement/comments/{id}
+
+**Delete a comment** · Access: Signed-in creator or buyer
+
+By its author, or by the owner of the profile or post it is on.
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 204 | Deleted |
+| 404 | Not found |
+
+### POST /engagement/comments/{id}/report
+
+**Report a comment to our team** · Access: Signed-in creator or buyer
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | path | string | yes |  |
+
+Request body (JSON):
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `reason` | `spam` \| `abuse` \| `contact_details` \| `other` | yes |  |
+
+```json
+{
+  "reason": "spam"
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ reported: true }` |
+| 403 | OWN_COMMENT |
+| 404 | Not found |
+
+## Brands
+
+A brand's own profile (its niches drive its feed) and its public page
+
+### GET /brands/me
+
+**The brand's own profile** · Access: Buyer
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ brand: { id, name, logoUrl, about, website, city, niches, joinedAt, followers, following, openCampaigns }, complete }` |
+
+### PUT /brands/me
+
+**Save the brand profile** · Access: Buyer
+
+Request body (JSON):
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `about` | string | no | No phone numbers, emails or links; max length 600 |
+| `website` | string | no | https only |
+| `city` | string | no | max length 60 |
+| `nicheIds` | string[] | yes | max 5 items |
+| `logoUploadId` | string | no | From POST /uploads/images; null removes the logo |
+
+```json
+{
+  "about": "Rainwear for city life.",
+  "website": "https://example.com",
+  "city": "Mumbai",
+  "nicheIds": [
+    "<id>"
+  ]
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ brand: { id, name, logoUrl, about, website, city, niches, joinedAt, followers, following, openCampaigns }, complete }` |
+| 400 | `VALIDATION_ERROR` with per-field details |
+
+### GET /brands/{id}
+
+**A brand's public page** · Access: Public
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | path | string | yes |  |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ brand: { id, name, logoUrl, about, website, city, niches, joinedAt, followers, following, openCampaigns } }` |
+| 404 | Not found, or the brand has no profile and no approved post |
+
+### POST /uploads/images
+
+**Start uploading a logo or campaign cover** · Access: Buyer
+
+Request body (JSON):
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `purpose` | `brand_logo` \| `campaign_cover` | yes |  |
+| `fileName` | string | yes | max length 300 |
+| `contentType` | `image/jpeg` \| `image/png` \| `image/webp` | yes |  |
+| `sizeBytes` | integer | yes | min 1 |
+
+```json
+{
+  "purpose": "campaign_cover",
+  "fileName": "cover.jpg",
+  "contentType": "image/jpeg",
+  "sizeBytes": 204800
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| 201 | `{ upload: { id }, target: { url, method, headers, expiresAt } }`: PUT the file to target.url |
+| 400 | UNSUPPORTED_FILE_TYPE or FILE_TOO_LARGE (8 MB) |
+
+## Admin comments
+
+Reported and hidden comments
+
+### GET /admin/comments
+
+**Comments, most reported or newest first** · Access: Admin
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `filter` | query | `all` \| `reported` \| `hidden` | no | default `"all"` |
+| `page` | query | integer | no | default `1` |
+| `limit` | query | integer | no | max 100, default `20` |
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ data: [{ id, body, hidden, hiddenReason, openReports, reportReasons, author, target, createdAt }], counts: { reported }, pagination }` |
+
+### PATCH /admin/comments/{id}
+
+**Hide or keep a comment** · Access: Admin
+
+Either decision settles the comment's open reports.
+
+| Parameter | In | Type | Required | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | path | string | yes |  |
+
+Request body (JSON):
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `hidden` | boolean | yes |  |
+| `reason` | string | no | Required when hiding; min length 5, max length 500 |
+
+```json
+{
+  "hidden": true,
+  "reason": "Abusive language"
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `{ comment: { id, hidden, hiddenReason } }` |
+| 400 | `VALIDATION_ERROR` with per-field details |
+| 404 | Not found |
 
 ## Admin creators
 

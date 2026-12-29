@@ -45,7 +45,13 @@ export const phoneSchema = z
 
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address')).pipe(z.string().max(254));
 
-export const nameSchema = z.string().trim().min(2, 'Name must be at least 2 characters').max(80);
+/** Names are public, so they cannot carry a username, email or phone number. */
+export const nameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Name must be at least 2 characters')
+  .max(80)
+  .refine((v) => !/@|\d(?:[\s().-]{0,2}\d){6,}/.test(v), 'Enter a name without @ or a phone number');
 
 export function maskPhone(phone: string): string {
   return `${phone.slice(0, 3)}******${phone.slice(-4)}`;

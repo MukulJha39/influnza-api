@@ -5,6 +5,7 @@ import { MockPaymentGateway, getPaymentGateway, PaymentGatewayError } from '../.
 import { AppError } from '../../utils/AppError';
 import { audit } from '../audit/audit.service';
 import { ServiceCategoryModel } from '../catalog/catalog.models';
+import { handlesOf, unlockedCreators } from '../creators/creatorIdentity';
 import { CreatorProfileModel } from '../creators/creatorProfile.model';
 import { listedCreatorsPipeline } from '../discovery/discovery.service';
 import { notifyOrder } from '../notifications/orderNotifications';
@@ -14,6 +15,7 @@ import { canReview } from '../reviews/reviews.service';
 import { CampaignApplicationModel, CampaignModel } from '../campaigns/campaign.models';
 import { InstagramConnectionModel } from '../instagram/instagramConnection.model';
 import { CreatorServiceModel } from '../services/creatorService.model';
+import { maskIdentity } from '../social/contactDetails';
 import { bookingFor, feeFor, getPlatformSettings } from '../settings/platformSettings';
 import { UserModel } from '../users/user.model';
 import {
@@ -68,8 +70,11 @@ export interface CreatorBrief {
   profilePictureUrl?: string;
 }
 
-/** Public name and Instagram handle for creators (never contact details). */
-export async function creatorBriefs(creatorIds: Array<Types.ObjectId | string>): Promise<Map<string, CreatorBrief>> {
+/**
+ * Creators' public names and pictures (never contact details). The Instagram
+ * username is included only for the ids in `reveal`: see creatorIdentity.ts.
+ */
+export async function creatorBriefs(creatorIds: Array<Types.ObjectId | string>, reveal: Set<string> | 'all' = new Set()): Promise<Map<string, CreatorBrief>> {
   const ids = [...new Set(creatorIds.map(String))].map((id) => new Types.ObjectId(id));
   const [users, connections, profiles] = await Promise.all([
     UserModel.find({ _id: { $in: ids } }).select('name').lean(),
@@ -87,7 +92,7 @@ export async function creatorBriefs(creatorIds: Array<Types.ObjectId | string>):
         {
           id,
           name: u.name,
-          username: c?.username ?? prof.get(id)?.manualVerification?.instagramHandle ?? undefined,
+          username: reveal === 'all' || reveal.has(id) ? (c?.username ?? prof.get(id)?.manualVerification?.instagramHandle ?? undefined) : undefined,
           profilePictureUrl: c?.profilePictureUrl ?? undefined,
         },
       ];
@@ -124,9 +129,10 @@ async function cartWithFees(buyerId: string) {
   const services = serviceIds.length ? await CreatorServiceModel.find({ _id: { $in: serviceIds } }).lean() : [];
   const byId = new Map(services.map((s) => [String(s._id), s]));
   const creatorIds = [...new Set(services.map((s) => String(s.creatorId)))].map((id) => new Types.ObjectId(id));
-  const [listed, briefs, categories] = await Promise.all([
+  const [listed, briefs, handles, categories] = await Promise.all([
     listedCreatorIds(creatorIds),
-    creatorBriefs(creatorIds),
+    unlockedCreators(buyerId, creatorIds).then((unlocked) => creatorBriefs(creatorIds, unlocked)),
+    handlesOf(creatorIds),
     ServiceCategoryModel.find({ _id: { $in: services.map((s) => s.categoryId) } }).select('slug name active').lean(),
   ]);
   const categoryById = new Map(categories.map((c) => [String(c._id), c]));
@@ -147,8 +153,8 @@ async function cartWithFees(buyerId: string) {
     const feePaise = feeFor(service.pricePaise, platformFeeBps);
     return {
       serviceId: String(service._id),
-      title: service.title,
-      description: service.description ?? undefined,
+      title: maskIdentity(service.title, handles.get(String(service.creatorId))),
+      description: maskIdentity(service.description, handles.get(String(service.creatorId))) ?? undefined,
       category: category ? { slug: category.slug, name: category.name } : null,
       pricePaise: service.pricePaise,
       feePaise,
@@ -638,7 +644,7 @@ async function ordersForPayment(payment: PaymentDocument) {
     payment.kind === 'balance'
       ? await OrderModel.find({ _id: payment.orderId })
       : await OrderModel.find({ paymentId: payment._id }).sort({ line: 1 });
-  const briefs = await creatorBriefs(orders.map((o) => o.creatorId));
+  const { creators: briefs } = await namesFor(orders, 'buyer');
   return orders.map((o) => orderSummary(o, 'buyer', briefs));
 }
 
@@ -1430,16 +1436,19 @@ export function orderDetail(order: OrderDocument, viewer: Viewer, creators: Map<
   };
 }
 
-export async function namesFor(orders: OrderDocument[]) {
+/** Names for orders of one viewer. For a brand, all orders are its own, and cancelled ones do not reveal the creator's Instagram. */
+export async function namesFor(orders: OrderDocument[], viewer: Viewer) {
+  const creatorIds = orders.map((o) => o.creatorId);
+  const reveal = viewer !== 'buyer' ? 'all' : orders.length ? await unlockedCreators(orders[0]!.buyerId, creatorIds) : new Set<string>();
   const [creators, buyerUsers] = await Promise.all([
-    creatorBriefs(orders.map((o) => o.creatorId)),
+    creatorBriefs(creatorIds, reveal),
     UserModel.find({ _id: { $in: [...new Set(orders.map((o) => String(o.buyerId)))] } }).select('name').lean(),
   ]);
   return { creators, buyers: new Map(buyerUsers.map((u) => [String(u._id), { id: String(u._id), name: u.name }])) };
 }
 
 export async function orderDetailFor(order: OrderDocument, viewer: Viewer) {
-  const { creators, buyers } = await namesFor([order]);
+  const { creators, buyers } = await namesFor([order], viewer);
   return orderDetail(order, viewer, creators, buyers);
 }
 
@@ -1459,7 +1468,7 @@ export async function listOrdersFor(userId: string, viewer: 'buyer' | 'creator',
     OrderModel.countDocuments(filter),
     OrderModel.aggregate<{ _id: OrderStatus; count: number }>([{ $match: owner }, { $group: { _id: '$status', count: { $sum: 1 } } }] as PipelineStage[]),
   ]);
-  const { creators, buyers } = await namesFor(orders);
+  const { creators, buyers } = await namesFor(orders, viewer);
   return {
     data: orders.map((o) => orderSummary(o, viewer, creators, buyers)),
     counts: Object.fromEntries(counts.map((c) => [c._id, c.count])),

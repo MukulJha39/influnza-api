@@ -18,7 +18,7 @@ Everything is computed from the source collections on each request, so a suspens
 
 ## What is public
 
-Name, bio, city, state, languages, active niches, active services (title, description, price, delivery time, revisions), Instagram handle and numbers, and up to 9 recent posts. Phone, email, internal ids, review and verification details and tokens are never returned; the tests check this.
+Name, bio, city, state, languages, active niches, active services (title, description, price, delivery time, revisions), Instagram numbers, and up to 9 recent posts (without links to them). Phone, email, internal ids, review and verification details and tokens are never returned; the tests check this.
 
 Instagram numbers depend on how the creator was verified (`instagram.source`):
 
@@ -29,13 +29,25 @@ Instagram numbers depend on how the creator was verified (`instagram.source`):
 
 Engagement rate is the average likes plus comments on recent posts, divided by followers.
 
+### The Instagram username is locked until booking
+
+A brand sees a creator's username only after paying them a booking amount. Orders are created when that payment succeeds, so the rule is "this brand has an order with this creator that is not cancelled". A cancelled booking locks it again. The rule lives in `creators/creatorIdentity.ts`; everything that returns a username to a brand goes through `unlockedCreators` there.
+
+- `GET /discovery/creators/{id}/instagram` returns the username and link to a brand that unlocked them, and to the creator. The public profile never has them, because it is cached and the same for everyone.
+- Cart, applications, followers and orders include `username` only when unlocked. Admins always see it.
+- Post links and Instagram media ids are never returned, and searching for a username finds nothing.
+- New bios, services, pitches and comments with a username, phone number, email or link are rejected. Older text and Instagram captions are masked with `•••`.
+- Phone and email are never shown to brands, before or after booking.
+
+This cannot hide what is inside a picture or video (a watermark, a username in the frame), and a brand can still look a creator up by name.
+
 ## Search and filters
 
 `GET /api/v1/discovery/creators`
 
 | Parameter | Meaning |
 | --- | --- |
-| `q` | Name, Instagram handle, city or niche name (case-insensitive text, not a pattern) |
+| `q` | Name, city or niche name; never the Instagram username (case-insensitive text, not a pattern) |
 | `niche`, `category` | Slugs from `GET /catalog`. An unknown or inactive slug returns no creators |
 | `city` | Whole city name, any case. `GET /discovery/filters` lists the cities that have listed creators |
 | `state`, `language` | Values from `GET /catalog` |

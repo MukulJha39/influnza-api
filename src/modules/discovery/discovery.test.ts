@@ -172,13 +172,11 @@ describe('GET /discovery/creators', () => {
     assert.equal(card.activeServices, 1);
     assert.deepEqual(card.instagram, {
       source: 'instagram',
-      username: 'priya.styles',
-      profileUrl: 'https://www.instagram.com/priya.styles/',
       followersCount: 20_000,
       engagementRateBp: 300,
     });
     const raw = JSON.stringify(res.body);
-    for (const secret of ['+9198', '@example.test', 'secret-token', 'ig-', 'igUserId', 'userId', 'review', 'verification', 'fee']) {
+    for (const secret of ['priya.styles', 'instagram.com', '+9198', '@example.test', 'secret-token', 'ig-', 'igUserId', 'userId', 'review', 'verification', 'fee']) {
       assert.ok(!raw.includes(secret), `response leaks ${secret}`);
     }
     assert.deepEqual(res.body.pagination, { page: 1, limit: 24, total: 1, totalPages: 1 });
@@ -189,8 +187,6 @@ describe('GET /discovery/creators', () => {
     const [card] = (await api.get('/api/v1/discovery/creators').expect(200)).body.data;
     assert.deepEqual(card.instagram, {
       source: 'manual',
-      username: 'manual.maya',
-      profileUrl: 'https://www.instagram.com/manual.maya/',
       followersCount: 45_000,
     });
   });
@@ -258,24 +254,18 @@ describe('GET /discovery/creators', () => {
     assert.deepEqual(await listedIds({ minFollowers: 10_000, maxFollowers: 100_000 }), [manualMid]);
   });
 
-  test('searches name, Instagram handle, city and niche name', async () => {
+  test('searches name, city and niche name, but never the Instagram username', async () => {
     const priya = await makeCreator({ name: 'Priya Sharma', username: 'priya.styles' });
     const rohan = await makeCreator({ name: 'Rohan Mehta', username: 'rohan.eats', niches: [catalog.food], city: 'Pune' });
     const manual = await makeCreator({ name: 'Asha', method: 'manual', username: 'asha.travels', niches: [catalog.travel] });
 
     assert.deepEqual(await listedIds({ q: 'sharma' }), [priya]);
-    assert.deepEqual(await listedIds({ q: '@rohan.eats' }), [rohan]);
-    assert.deepEqual(await listedIds({ q: 'asha.trav' }), [manual]);
+    assert.deepEqual(await listedIds({ q: '@rohan.eats' }), []);
+    assert.deepEqual(await listedIds({ q: 'asha.trav' }), []);
+    assert.deepEqual(await listedIds({ q: 'asha' }), [manual]);
     assert.deepEqual(await listedIds({ q: 'pune' }), [rohan]);
     assert.deepEqual(await listedIds({ q: 'Food' }), [rohan]);
     assert.deepEqual(await listedIds({ q: '.*' }), [], 'the search text is not a regular expression');
-  });
-
-  test('a stale handle from an old connection does not match a manually verified creator', async () => {
-    const id = await makeCreator({ method: 'manual', username: 'current.handle', connection: 'disconnected' });
-    await InstagramConnectionModel.updateOne({}, { username: 'old.handle' });
-    assert.deepEqual(await listedIds({ q: 'old.handle' }), []);
-    assert.deepEqual(await listedIds({ q: 'current.handle' }), [id]);
   });
 
   test('sorts by followers (default), engagement, price and newest, with stable pages', async () => {
@@ -350,7 +340,7 @@ describe('GET /discovery/creators/:id', () => {
     assert.equal(res.body.recentMedia[0].caption, 'Monsoon looks');
 
     const raw = JSON.stringify(res.body);
-    for (const secret of ['+9198', '@example.test', 'secret-token', 'igUserId', 'connectionId', 'userId']) {
+    for (const secret of ['priya.styles', 'instagram.com', '+9198', '@example.test', 'secret-token', 'igUserId', 'connectionId', 'userId']) {
       assert.ok(!raw.includes(secret), `response leaks ${secret}`);
     }
   });
