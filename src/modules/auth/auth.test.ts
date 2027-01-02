@@ -11,6 +11,7 @@ import { signAccessToken } from './token.service';
 const api = request(app);
 const PHONE = '9876543210';
 const E164 = '+919876543210';
+const CREATOR_DETAILS = { email: 'Asha@Example.com', gender: 'female', address: '12 Hill Road, Bandra West', city: 'mumbai', district: 'mumbai suburban' };
 
 before(startTestDatabase);
 after(stopTestDatabase);
@@ -237,7 +238,7 @@ describe('sign-up through login', () => {
 
     const res = await api
       .post('/api/v1/auth/complete-signup')
-      .send({ signupToken: verified.body.signup.signupToken, role: 'creator', name: 'Asha Rao' })
+      .send({ signupToken: verified.body.signup.signupToken, role: 'creator', name: 'Asha Rao', ...CREATOR_DETAILS })
       .expect(201);
     assert.equal(res.body.user.role, 'creator');
     assert.equal(res.body.user.status, 'active');
@@ -248,6 +249,39 @@ describe('sign-up through login', () => {
 
     const me = await api.get('/api/v1/auth/me').set('Authorization', `Bearer ${res.body.accessToken}`).expect(200);
     assert.equal(me.body.user.name, 'Asha Rao');
+  });
+
+  test('creators must give their details; the email given is a contact address only', async () => {
+    const verified = await startSignupViaLogin({ phone: PHONE });
+    const body = { signupToken: verified.body.signup.signupToken, role: 'creator', name: 'Asha Rao', ...CREATOR_DETAILS };
+    for (const field of ['email', 'gender', 'address', 'city', 'district']) {
+      const bad = await api.post('/api/v1/auth/complete-signup').send({ ...body, [field]: undefined }).expect(400);
+      assert.deepEqual(bad.body.error.details.map((d: { path: string }) => d.path), [field]);
+    }
+    await api.post('/api/v1/auth/complete-signup').send({ ...body, gender: 'x' }).expect(400);
+    assert.equal(await UserModel.countDocuments(), 0);
+
+    const res = await api.post('/api/v1/auth/complete-signup').send(body).expect(201);
+    assert.equal(res.body.user.email, undefined, 'an unverified email cannot sign in');
+    const me = await api.get('/api/v1/creators/me').set('Authorization', `Bearer ${res.body.accessToken}`).expect(200);
+    const { name, email, emailVerified, gender, address, city, district } = me.body.profile;
+    assert.deepEqual(
+      { name, email, emailVerified, gender, address, city, district },
+      { name: 'Asha Rao', email: 'asha@example.com', emailVerified: false, gender: 'female', address: '12 Hill Road, Bandra West', city: 'Mumbai', district: 'Mumbai Suburban' },
+    );
+  });
+
+  test('a creator who verified an email does not give it again', async () => {
+    const verified = await startSignupViaLogin({ email: 'asha@example.com' });
+    const res = await api
+      .post('/api/v1/auth/complete-signup')
+      .send({ ...CREATOR_DETAILS, signupToken: verified.body.signup.signupToken, role: 'creator', name: 'Asha Rao', email: undefined })
+      .expect(201);
+    const bearer = { Authorization: `Bearer ${res.body.accessToken}` };
+    const me = await api.get('/api/v1/creators/me').set(bearer).expect(200);
+    assert.equal(me.body.profile.email, 'asha@example.com');
+    assert.equal(me.body.profile.emailVerified, true);
+    await api.put('/api/v1/creators/me').set(bearer).send({ email: 'other@example.com' }).expect(400);
   });
 
   test('a new email signs up as a brand, then logs in normally', async () => {
@@ -271,7 +305,7 @@ describe('sign-up through login', () => {
     const verified = await startSignupViaLogin({ phone: PHONE });
     const body = { signupToken: verified.body.signup.signupToken, role: 'buyer', name: 'Bob' };
     await api.post('/api/v1/auth/complete-signup').send(body).expect(201);
-    const again = await api.post('/api/v1/auth/complete-signup').send({ ...body, role: 'creator' }).expect(409);
+    const again = await api.post('/api/v1/auth/complete-signup').send({ ...body, ...CREATOR_DETAILS, role: 'creator' }).expect(409);
     assert.equal(again.body.error.code, 'ACCOUNT_EXISTS');
     assert.equal(await UserModel.countDocuments(), 1);
   });

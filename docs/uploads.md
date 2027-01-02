@@ -42,13 +42,16 @@ With no `S3_BUCKET` (or `STORAGE_PROVIDER=local`), files are saved under `LOCAL_
        {
          "Effect": "Allow",
          "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
-         "Resource": "arn:aws:s3:::YOUR-BUCKET/drafts/*"
+         "Resource": [
+           "arn:aws:s3:::YOUR-BUCKET/drafts/*",
+           "arn:aws:s3:::YOUR-BUCKET/images/*"
+         ]
        }
      ]
    }
    ```
 
-   `HEAD` requests are covered by `s3:GetObject`.
+   `drafts/` holds draft files; `images/` holds brand logos, campaign covers and creator photos (`POST /uploads/images`). `HEAD` requests are covered by `s3:GetObject`.
 3. **Add a CORS rule** to the bucket (Permissions → Cross-origin resource sharing) so browsers on the website can upload:
 
    ```json
@@ -67,14 +70,13 @@ With no `S3_BUCKET` (or `STORAGE_PROVIDER=local`), files are saved under `LOCAL_
 4. **Set the environment variables** in `api/.env` (or AWS Secrets Manager):
 
    ```
-   STORAGE_PROVIDER=s3
    S3_BUCKET=your-bucket
    S3_REGION=ap-south-1
    S3_ACCESS_KEY_ID=...
    S3_SECRET_ACCESS_KEY=...
    ```
 
-   `S3_ENDPOINT` is only for S3-compatible services (for example MinIO or Cloudflare R2); it switches to path-style URLs. The API refuses to start with `STORAGE_PROVIDER=s3` and any of these missing.
+   `S3_ENDPOINT` is only for S3-compatible services (for example MinIO or Cloudflare R2); it switches to path-style URLs. `STORAGE_PROVIDER` can stay empty: setting `S3_BUCKET` switches to S3. The API refuses to start if S3 is on and any of the four values is missing. Restart the API and the worker after changing them.
 5. **Optional lifecycle rule:** the worker already deletes unused uploads after 24 hours. If you want delivered drafts to expire, add a lifecycle rule on the `drafts/` prefix (for example 180 days). Expired files then show an error when someone opens them.
 
 The API signs requests itself (AWS Signature Version 4, `src/integrations/storage/s3Presign.ts`), so there is no AWS SDK dependency. The signer is tested against AWS's published example.

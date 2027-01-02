@@ -69,13 +69,28 @@ function addService(token: string, overrides: Record<string, unknown> = {}) {
     .send({ categoryId: reelId, title: '30s Reel', pricePaise: 2_500_00, deliveryDays: 5, ...overrides });
 }
 
+const PNG = Buffer.from('not really a png');
+const DETAILS = { email: 'test@example.com', gender: 'female', address: '12 Hill Road, Bandra West', district: 'Mumbai Suburban' };
+
+/** Uploads a profile photo and returns its upload id. */
+async function uploadPhoto(token: string): Promise<string> {
+  const slot = await api
+    .post('/api/v1/uploads/images')
+    .set(bearer(token))
+    .send({ purpose: 'creator_photo', fileName: 'me.png', contentType: 'image/png', sizeBytes: PNG.length })
+    .expect(201);
+  const url = new URL(slot.body.target.url);
+  await api.put(url.pathname + url.search).set('Content-Type', 'image/png').send(PNG).expect(200);
+  return slot.body.upload.id;
+}
+
 /** Fills every checklist item: profile fields, one service and a pending manual verification. */
 async function completeProfile(token: string) {
   const { fashion } = await ids();
   await api
     .put('/api/v1/creators/me')
     .set(bearer(token))
-    .send({ bio: BIO, nicheIds: [fashion], city: 'mumbai', state: 'Maharashtra', languages: ['Hindi', 'English'] })
+    .send({ ...DETAILS, photoUploadId: await uploadPhoto(token), bio: BIO, nicheIds: [fashion], city: 'mumbai', state: 'Maharashtra', languages: ['Hindi', 'English'] })
     .expect(200);
   await addService(token).expect(201);
   await api.post('/api/v1/creators/me/manual-verification').set(bearer(token)).send({ instagramHandle: '@test.creator' }).expect(201);
@@ -176,6 +191,31 @@ describe('creator profile', () => {
     assert.equal(inactive.body.error.details[0].path, 'nicheIds');
   });
 
+  test('a profile photo is uploaded, replaced and removed; the storage key stays private', async () => {
+    const { token } = await signUp('creator');
+    const put = (body: object) => api.put('/api/v1/creators/me').set(bearer(token)).send(body);
+    const fetchPhoto = (url: string) => api.get(new URL(url).pathname + new URL(url).search);
+
+    const first = await uploadPhoto(token);
+    const saved = await put({ photoUploadId: first }).expect(200);
+    assert.equal(saved.body.profile.photo, undefined);
+    await fetchPhoto(saved.body.profile.photoUrl).expect(200);
+    await put({ photoUploadId: first }).expect(400);
+    assert.ok((await put({ bio: BIO }).expect(200)).body.profile.photoUrl, 'kept when not mentioned');
+
+    const replaced = await put({ photoUploadId: await uploadPhoto(token) }).expect(200);
+    await fetchPhoto(saved.body.profile.photoUrl).expect(404);
+    await fetchPhoto(replaced.body.profile.photoUrl).expect(200);
+    assert.equal((await put({ photoUploadId: null }).expect(200)).body.profile.photoUrl, undefined);
+
+    const buyer = await signUp('buyer');
+    const slot = (t: string, purpose: string) =>
+      api.post('/api/v1/uploads/images').set(bearer(t)).send({ purpose, fileName: 'a.png', contentType: 'image/png', sizeBytes: 5 });
+    await slot(buyer.token, 'creator_photo').expect(403);
+    await slot(token, 'brand_logo').expect(403);
+    await put({ photoUploadId: 'nope' }).expect(400);
+  });
+
   test('buyers and admins cannot use the creator profile endpoints', async () => {
     const buyer = await signUp('buyer');
     await api.get('/api/v1/creators/me').set(bearer(buyer.token)).expect(403);
@@ -190,7 +230,7 @@ describe('creator profile', () => {
     assert.equal(incomplete.body.error.code, 'PROFILE_INCOMPLETE');
     assert.deepEqual(
       incomplete.body.error.details.map((d: { path: string }) => d.path),
-      ['bio', 'niches', 'location', 'languages', 'services', 'instagram'],
+      ['details', 'bio', 'niches', 'location', 'languages', 'services', 'instagram'],
     );
 
     await completeProfile(token);

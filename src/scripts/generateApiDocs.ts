@@ -36,7 +36,7 @@ const BODIES: Record<string, unknown> = {
   'POST /auth/register': { role: 'creator', name: 'Test Creator', email: '{{creatorEmail}}' },
   'POST /auth/login': { email: '{{creatorEmail}}' },
   'POST /auth/verify-otp': { email: '{{creatorEmail}}', purpose: 'register', code: '{{otpCode}}' },
-  'POST /auth/complete-signup': { signupToken: '{{signupToken}}', role: 'creator', name: 'Test Creator' },
+  'POST /auth/complete-signup': { signupToken: '{{signupToken}}', role: 'creator', name: 'Test Creator', email: '{{creatorEmail}}', gender: 'female', address: '12 Hill Road, Bandra West', city: 'Mumbai', district: 'Mumbai Suburban' },
   'POST /admin/auth/login': { email: '{{adminEmail}}', password: '{{adminPassword}}' },
   'POST /creators/me/manual-verification': {
     instagramHandle: '@your.handle',
@@ -49,6 +49,9 @@ const BODIES: Record<string, unknown> = {
     city: 'Mumbai',
     state: 'Maharashtra',
     languages: ['Hindi', 'English'],
+    gender: 'female',
+    address: '12 Hill Road, Bandra West',
+    district: 'Mumbai Suburban',
   },
   'POST /creator-services': {
     categoryId: '{{categoryId}}',
@@ -132,7 +135,7 @@ const BODIES: Record<string, unknown> = {
   },
   'POST /admin/campaigns/{id}/review': { decision: 'approve' },
   'POST /admin/campaigns/{id}/close': { reason: 'Asks creators for contact details outside the platform.' },
-  'PUT /brands/me': { about: 'Rainwear for city life.', website: 'https://example.com', city: 'Mumbai', nicheIds: ['{{nicheId}}'] },
+  'PUT /brands/me': { name: 'Acme Rainwear', about: 'Rainwear for city life.', website: 'https://example.com', city: 'Mumbai', nicheIds: ['{{nicheId}}'] },
   'POST /uploads/images': { purpose: 'campaign_cover', fileName: 'cover.jpg', contentType: 'image/jpeg', sizeBytes: 204800 },
   'POST /engagement/{type}/{id}/comments': { body: 'Love this brief! Is travel covered?' },
   'POST /engagement/comments/{id}/report': { reason: 'spam' },

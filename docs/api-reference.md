@@ -154,7 +154,7 @@ Import `postman/Influenzaa.postman_collection.json` and `postman/Influenzaa.loca
 | GET | [`/brands/me`](#get-brandsme) | Buyer | The brand's own profile |
 | PUT | [`/brands/me`](#put-brandsme) | Buyer | Save the brand profile |
 | GET | [`/brands/{id}`](#get-brandsid) | Public | A brand's public page |
-| POST | [`/uploads/images`](#post-uploadsimages) | Buyer | Start uploading a logo or campaign cover |
+| POST | [`/uploads/images`](#post-uploadsimages) | Buyer or creator | Start uploading a logo, campaign cover or creator photo |
 | GET | [`/admin/comments`](#get-admincomments) | Admin | Comments, most reported or newest first |
 | PATCH | [`/admin/comments/{id}`](#patch-admincommentsid) | Admin | Hide or keep a comment |
 | GET | [`/contact`](#get-contact) | Public | Business contact details and message topics |
@@ -299,19 +299,34 @@ Request body (JSON):
 Creates the account for the phone or email verified in `/auth/verify-otp`, starts a session
 and sets the `inf_rt` refresh cookie. The sign-up pass lasts 30 minutes.
 
+A creator must also send `gender`, `address`, `city` and `district`, and `email` when they verified a
+phone number. Then upload the profile photo with the new session: POST /uploads/images
+(`creator_photo`), PUT the file, and send `photoUploadId` in PUT /creators/me.
+`email` is a contact address: it is not verified and cannot be used to sign in.
+
 Request body (JSON):
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `signupToken` | string | yes | `signup.signupToken` from `/auth/verify-otp` |
 | `role` | `creator` \| `buyer` | yes | `buyer` is a brand |
-| `name` | string | yes | Name, or business name for a brand |
+| `name` | string | yes | Full name, or business name for a brand |
+| `email` | string | no | Creators who verified a phone number; email |
+| `gender` | `female` \| `male` \| `other` \| `prefer_not_to_say` | no | Creators |
+| `address` | string | no | Creators. Private; min length 5, max length 300 |
+| `city` | string | no | Creators; max length 60 |
+| `district` | string | no | Creators. Private; max length 60 |
 
 ```json
 {
   "signupToken": "<signupToken>",
   "role": "creator",
-  "name": "Test Creator"
+  "name": "Test Creator",
+  "email": "creator@example.com",
+  "gender": "female",
+  "address": "12 Hill Road, Bandra West",
+  "city": "Mumbai",
+  "district": "Mumbai Suburban"
 }
 ```
 
@@ -554,7 +569,7 @@ Niches, service categories, languages and states
 
 | Status | Meaning |
 | --- | --- |
-| 200 | `{ profile, niches, activeServices, completion: { items, percent, ready }, visibility: { public, reasons } }` |
+| 200 | `{ profile (with name, email, emailVerified and photoUrl), niches, activeServices, completion: { items, percent, ready }, visibility: { public, reasons } }` |
 
 ### PUT /creators/me
 
@@ -571,6 +586,11 @@ Request body (JSON):
 | `city` | string | no | max length 60 |
 | `state` | string | no | One of `states` from GET /catalog |
 | `languages` | string[] | no | From `languages` in GET /catalog; max 5 items |
+| `gender` | `female` \| `male` \| `other` \| `prefer_not_to_say` | no | Private |
+| `address` | string | no | Private; min length 5, max length 300 |
+| `district` | string | no | Private; max length 60 |
+| `email` | string | no | Private contact email, for creators who sign in with a phone number; email |
+| `photoUploadId` | string | no | From POST /uploads/images (`creator_photo`); null removes the photo. Brands see it instead of the Instagram picture |
 
 ```json
 {
@@ -583,24 +603,27 @@ Request body (JSON):
   "languages": [
     "Hindi",
     "English"
-  ]
+  ],
+  "gender": "female",
+  "address": "12 Hill Road, Bandra West",
+  "district": "Mumbai Suburban"
 }
 ```
 
 | Status | Meaning |
 | --- | --- |
-| 200 | `{ profile, niches, activeServices, completion: { items, percent, ready }, visibility: { public, reasons } }` |
+| 200 | `{ profile (with name, email, emailVerified and photoUrl), niches, activeServices, completion: { items, percent, ready }, visibility: { public, reasons } }` |
 | 400 | `VALIDATION_ERROR` with per-field details |
 
 ### POST /creators/me/submit
 
 **Submit the profile for admin review** · Access: Creator
 
-Needs every checklist item: bio (50+ characters), a niche, city and state, a language, an active service and Instagram verification pending or approved. Allowed from draft, changes_requested and rejected.
+Needs every checklist item: registration details (photo, email, gender, address and district), bio (50+ characters), a niche, city and state, a language, an active service and Instagram verification pending or approved. Allowed from draft, changes_requested and rejected.
 
 | Status | Meaning |
 | --- | --- |
-| 200 | `{ profile, niches, activeServices, completion: { items, percent, ready }, visibility: { public, reasons } }` |
+| 200 | `{ profile (with name, email, emailVerified and photoUrl), niches, activeServices, completion: { items, percent, ready }, visibility: { public, reasons } }` |
 | 400 | `PROFILE_INCOMPLETE`; `details` lists the missing checklist items |
 | 403 | `PROFILE_SUSPENDED` |
 | 409 | `ALREADY_SUBMITTED` or `ALREADY_APPROVED` |
@@ -2127,6 +2150,7 @@ Request body (JSON):
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
+| `name` | string | no | Brand name; unchanged when left out; min length 2, max length 80 |
 | `about` | string | no | No phone numbers, emails or links; max length 600 |
 | `website` | string | no | https only |
 | `city` | string | no | max length 60 |
@@ -2135,6 +2159,7 @@ Request body (JSON):
 
 ```json
 {
+  "name": "Acme Rainwear",
   "about": "Rainwear for city life.",
   "website": "https://example.com",
   "city": "Mumbai",
@@ -2164,13 +2189,13 @@ Request body (JSON):
 
 ### POST /uploads/images
 
-**Start uploading a logo or campaign cover** · Access: Buyer
+**Start uploading a logo, campaign cover or creator photo** · Access: Buyer or creator
 
 Request body (JSON):
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `purpose` | `brand_logo` \| `campaign_cover` | yes |  |
+| `purpose` | `brand_logo` \| `campaign_cover` \| `creator_photo` | yes | `creator_photo` for creators, the others for brands |
 | `fileName` | string | yes | max length 300 |
 | `contentType` | `image/jpeg` \| `image/png` \| `image/webp` | yes |  |
 | `sizeBytes` | integer | yes | min 1 |
@@ -2188,6 +2213,7 @@ Request body (JSON):
 | --- | --- |
 | 201 | `{ upload: { id }, target: { url, method, headers, expiresAt } }`: PUT the file to target.url |
 | 400 | UNSUPPORTED_FILE_TYPE or FILE_TOO_LARGE (8 MB) |
+| 403 | The purpose is for the other role |
 
 ## Admin comments
 

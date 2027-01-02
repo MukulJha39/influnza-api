@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { creatorDetailFields } from '../creators/creatorDetails';
 import { emailSchema, nameSchema, phoneSchema } from '../../utils/validation';
 
 const otpCode = z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code');
@@ -39,11 +40,20 @@ export const verifyOtpSchema = z
   });
 
 /** Finishes sign-up after a login code was verified for details with no account. */
-export const completeSignupSchema = z.object({
+const signupBase = {
   signupToken: z.string().trim().min(1, 'The sign-up session is missing').max(2000),
-  role: z.enum(['creator', 'buyer']),
   name: nameSchema,
-});
+};
+export const completeSignupSchema = z.discriminatedUnion('role', [
+  z.object({ ...signupBase, role: z.literal('buyer') }),
+  z.object({
+    ...signupBase,
+    role: z.literal('creator'),
+    ...creatorDetailFields,
+    /** Needed after verifying a phone number; otherwise the verified email is used */
+    email: emailSchema.optional(),
+  }),
+]);
 
 export const adminLoginSchema = z.object({
   email: emailSchema,

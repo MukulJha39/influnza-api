@@ -322,13 +322,13 @@
                 "complete-signup"
               ]
             },
-            "description": "Creates the account for the phone or email verified in `/auth/verify-otp`, starts a session\nand sets the `inf_rt` refresh cookie. The sign-up pass lasts 30 minutes.\n\nAccess: Public",
+            "description": "Creates the account for the phone or email verified in `/auth/verify-otp`, starts a session\nand sets the `inf_rt` refresh cookie. The sign-up pass lasts 30 minutes.\n\nA creator must also send `gender`, `address`, `city` and `district`, and `email` when they verified a\nphone number. Then upload the profile photo with the new session: POST /uploads/images\n(`creator_photo`), PUT the file, and send `photoUploadId` in PUT /creators/me.\n`email` is a contact address: it is not verified and cannot be used to sign in.\n\nAccess: Public",
             "auth": {
               "type": "noauth"
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"signupToken\": \"{{signupToken}}\",\n  \"role\": \"creator\",\n  \"name\": \"Test Creator\"\n}",
+              "raw": "{\n  \"signupToken\": \"{{signupToken}}\",\n  \"role\": \"creator\",\n  \"name\": \"Test Creator\",\n  \"email\": \"{{creatorEmail}}\",\n  \"gender\": \"female\",\n  \"address\": \"12 Hill Road, Bandra West\",\n  \"city\": \"Mumbai\",\n  \"district\": \"Mumbai Suburban\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -888,7 +888,7 @@
             "description": "Unknown fields are rejected. The city is title-cased, duplicate niches and languages are removed. Editing an approved profile keeps it approved and sets `review.changedSinceApproval` for admins.\n\nAccess: Creator",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"bio\": \"I create honest fashion and travel Reels for young Indian audiences, mostly in Hindi and English.\",\n  \"nicheIds\": [\n    \"{{nicheId}}\"\n  ],\n  \"city\": \"Mumbai\",\n  \"state\": \"Maharashtra\",\n  \"languages\": [\n    \"Hindi\",\n    \"English\"\n  ]\n}",
+              "raw": "{\n  \"bio\": \"I create honest fashion and travel Reels for young Indian audiences, mostly in Hindi and English.\",\n  \"nicheIds\": [\n    \"{{nicheId}}\"\n  ],\n  \"city\": \"Mumbai\",\n  \"state\": \"Maharashtra\",\n  \"languages\": [\n    \"Hindi\",\n    \"English\"\n  ],\n  \"gender\": \"female\",\n  \"address\": \"12 Hill Road, Bandra West\",\n  \"district\": \"Mumbai Suburban\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -913,7 +913,7 @@
                 "submit"
               ]
             },
-            "description": "Needs every checklist item: bio (50+ characters), a niche, city and state, a language, an active service and Instagram verification pending or approved. Allowed from draft, changes_requested and rejected.\n\nAccess: Creator"
+            "description": "Needs every checklist item: registration details (photo, email, gender, address and district), bio (50+ characters), a niche, city and state, a language, an active service and Instagram verification pending or approved. Allowed from draft, changes_requested and rejected.\n\nAccess: Creator"
           }
         },
         {
@@ -3670,7 +3670,7 @@
             "description": "Access: Buyer",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"about\": \"Rainwear for city life.\",\n  \"website\": \"https://example.com\",\n  \"city\": \"Mumbai\",\n  \"nicheIds\": [\n    \"{{nicheId}}\"\n  ]\n}",
+              "raw": "{\n  \"name\": \"Acme Rainwear\",\n  \"about\": \"Rainwear for city life.\",\n  \"website\": \"https://example.com\",\n  \"city\": \"Mumbai\",\n  \"nicheIds\": [\n    \"{{nicheId}}\"\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3708,7 +3708,7 @@
           }
         },
         {
-          "name": "POST /uploads/images · Start uploading a logo or campaign cover",
+          "name": "POST /uploads/images · Start uploading a logo, campaign cover or creator photo",
           "request": {
             "method": "POST",
             "header": [
@@ -3727,7 +3727,7 @@
                 "images"
               ]
             },
-            "description": "Access: Buyer",
+            "description": "Access: Buyer or creator",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"purpose\": \"campaign_cover\",\n  \"fileName\": \"cover.jpg\",\n  \"contentType\": \"image/jpeg\",\n  \"sizeBytes\": 204800\n}",

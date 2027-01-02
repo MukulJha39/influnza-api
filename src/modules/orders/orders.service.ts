@@ -9,6 +9,7 @@ import { handlesOf, unlockedCreators } from '../creators/creatorIdentity';
 import { CreatorProfileModel } from '../creators/creatorProfile.model';
 import { listedCreatorsPipeline } from '../discovery/discovery.service';
 import { notifyOrder } from '../notifications/orderNotifications';
+import { imageUrl } from '../uploads/imageUploads.service';
 import { filesForDraft, markAttached } from '../uploads/uploads.service';
 import { canOpenDispute } from '../disputes/disputeRules';
 import { canReview } from '../reviews/reviews.service';
@@ -79,7 +80,7 @@ export async function creatorBriefs(creatorIds: Array<Types.ObjectId | string>, 
   const [users, connections, profiles] = await Promise.all([
     UserModel.find({ _id: { $in: ids } }).select('name').lean(),
     InstagramConnectionModel.find({ userId: { $in: ids }, status: 'active' }).select('userId username profilePictureUrl').lean(),
-    CreatorProfileModel.find({ userId: { $in: ids } }).select('userId manualVerification.instagramHandle').lean(),
+    CreatorProfileModel.find({ userId: { $in: ids } }).select('userId manualVerification.instagramHandle photo').lean(),
   ]);
   const conn = new Map(connections.map((c) => [String(c.userId), c]));
   const prof = new Map(profiles.map((p) => [String(p.userId), p]));
@@ -93,7 +94,7 @@ export async function creatorBriefs(creatorIds: Array<Types.ObjectId | string>, 
           id,
           name: u.name,
           username: reveal === 'all' || reveal.has(id) ? (c?.username ?? prof.get(id)?.manualVerification?.instagramHandle ?? undefined) : undefined,
-          profilePictureUrl: c?.profilePictureUrl ?? undefined,
+          profilePictureUrl: imageUrl(prof.get(id)?.photo) ?? c?.profilePictureUrl ?? undefined,
         },
       ];
     }),
