@@ -23,11 +23,12 @@ Orders copy the service title, price, delivery time, revisions and category when
 
 - Bio up to 1000 characters. At least 50 are needed to submit.
 - 1–3 active niches, a city (normalised to Title Case) and a state/UT, and 1–5 languages from the list.
+- Gender, address, district and contact email are private to the creator and admins. The uploaded photo is public and replaces the Instagram picture.
 - `PUT /creators/me` is a partial update. Unknown fields such as `verification` or `review` are rejected.
 
 ### Completion checklist (needed to submit)
 
-bio · niches · city and state · languages · at least one active service · Instagram verification `pending` or `approved`.
+registration details (photo, email, gender, address, district) · bio · niches · city and state · languages · at least one active service · Instagram verification `pending` or `approved`.
 
 `GET /creators/me` returns the checklist with a percentage and the visibility result.
 

@@ -14,7 +14,7 @@ import {
   getOrCreateCreatorProfile,
   type ReviewStatus,
 } from '../creators/creatorProfile.model';
-import { countActiveServices, getCompletion, getVisibility } from '../creators/creatorProfile.service';
+import { countActiveServices, getCompletion, getVisibility, profileJson } from '../creators/creatorProfile.service';
 import { CreatorServiceModel } from '../services/creatorService.model';
 import { CONNECTION_STATUSES, InstagramConnectionModel } from '../instagram/instagramConnection.model';
 import { InstagramInsightModel, InstagramMediaSnapshotModel } from '../instagram/instagramSnapshots.model';
@@ -192,13 +192,13 @@ router.get('/:id', ...adminOnly, async (req, res) => {
 
   res.json({
     user: user.toJSON(),
-    profile: profile.toJSON(),
+    profile: profileJson(profile),
     niches: niches.map((n) => ({ id: String(n._id), slug: n.slug, name: n.name })),
     services: services.map((svc) => {
       const category = svc.categoryId;
       return { ...(svc.toJSON() as Record<string, unknown>), categoryId: String(category._id), category: { id: String(category._id), slug: category.slug, name: category.name } };
     }),
-    completion: getCompletion(profile, activeServices),
+    completion: getCompletion(profile, activeServices, user.email),
     visibility: getVisibility(profile, user.status, activeServices, connection?.status),
     instagram: connection ? { ...connection, _id: undefined } : null,
     // lean() returns the insights Map as a plain object
@@ -309,13 +309,16 @@ router.patch('/:id/status', ...adminOnly, async (req, res) => {
     if (profile.verification?.status !== 'approved') {
       throw new AppError(409, 'VERIFICATION_NOT_APPROVED', 'Approve the Instagram verification before the profile');
     }
-    const completion = getCompletion(profile, await countActiveServices(user._id));
-    if (!completion.ready) {
+    // Registration details are required when submitting. Creators who submitted or were approved
+    // before those fields existed can still be approved.
+    const { items } = getCompletion(profile, await countActiveServices(user._id), user.email);
+    const missing = items.filter((i) => !i.done && i.key !== 'details');
+    if (missing.length) {
       throw new AppError(
         409,
         'PROFILE_INCOMPLETE',
         'The profile is no longer complete',
-        completion.items.filter((i) => !i.done).map((i) => ({ path: i.key, message: i.label })),
+        missing.map((i) => ({ path: i.key, message: i.label })),
       );
     }
   }

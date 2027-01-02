@@ -6,7 +6,7 @@ import { MAX_WEBSITE_IMAGE_BYTES, UPLOAD_TTL_HOURS, UPLOAD_TYPES, UPLOAD_URL_SEC
 import { cleanFileName, type UploadRequest } from './uploads.service';
 
 /*
- * Brand logos and campaign covers. Same flow as draft files: ask for a slot,
+ * Brand logos, campaign covers and creator photos. Same flow as draft files: ask for a slot,
  * PUT the file straight to storage, then use the upload id. Slots that are
  * never used are deleted by the same worker sweep.
  */

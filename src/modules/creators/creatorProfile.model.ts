@@ -1,4 +1,5 @@
 import { Schema, Types, model, type HydratedDocument, type InferSchemaType } from 'mongoose';
+import { storedImageSchema } from '../uploads/storedImage.schema';
 
 /**
  * Creator profile: the public profile fields, Instagram verification
@@ -23,6 +24,8 @@ export const BIO_MIN_LENGTH = 50;
 export const BIO_MAX_LENGTH = 1000;
 export const MAX_NICHES = 3;
 export const MAX_LANGUAGES = 5;
+export const GENDERS = ['female', 'male', 'other', 'prefer_not_to_say'] as const;
+export const ADDRESS_MAX_LENGTH = 300;
 
 const creatorProfileSchema = new Schema(
   {
@@ -32,6 +35,17 @@ const creatorProfileSchema = new Schema(
     city: { type: String, trim: true, maxlength: 60 },
     state: { type: String, trim: true },
     languages: { type: [String], default: [] },
+    /** Registration details. Private: only the creator and admins see them. */
+    gender: { type: String, enum: GENDERS },
+    address: { type: String, trim: true, maxlength: ADDRESS_MAX_LENGTH },
+    district: { type: String, trim: true, maxlength: 60 },
+    /**
+     * Email given by a creator who signs in with a phone number. It is not
+     * verified, so it is kept apart from User.email, which can sign in.
+     */
+    contactEmail: { type: String, trim: true, lowercase: true, maxlength: 254 },
+    /** Uploaded profile photo (public), shown instead of the Instagram picture */
+    photo: { type: storedImageSchema },
     review: {
       status: { type: String, enum: REVIEW_STATUSES, required: true, default: 'draft' },
       submittedAt: { type: Date },
@@ -76,6 +90,8 @@ const creatorProfileSchema = new Schema(
       transform(_doc, ret: Record<string, unknown>) {
         ret.id = String(ret._id);
         delete ret._id;
+        // The storage key is private; views add a signed photoUrl
+        delete ret.photo;
         return ret;
       },
     },

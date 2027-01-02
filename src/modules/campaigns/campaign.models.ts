@@ -1,5 +1,5 @@
 import { Schema, Types, model, type HydratedDocumentFromSchema } from 'mongoose';
-import { storedImageSchema } from '../brands/brandProfile.model';
+import { storedImageSchema } from '../uploads/storedImage.schema';
 
 /*
  * Campaign posts: a brand posts a requirement, an admin approves it, listed

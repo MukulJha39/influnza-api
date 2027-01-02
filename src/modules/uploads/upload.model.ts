@@ -24,7 +24,7 @@ export const UPLOAD_URL_SECONDS = 60 * 60;
 export const UPLOAD_STATUSES = ['pending', 'attached', 'deleted'] as const;
 
 /** draft: a file for an order; the others are single images shown on the website */
-export const IMAGE_PURPOSES = ['brand_logo', 'campaign_cover'] as const;
+export const IMAGE_PURPOSES = ['brand_logo', 'campaign_cover', 'creator_photo'] as const;
 export type ImagePurpose = (typeof IMAGE_PURPOSES)[number];
 export const MAX_WEBSITE_IMAGE_BYTES = 8 * 1024 * 1024;
 

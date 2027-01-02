@@ -182,6 +182,22 @@ describe('GET /discovery/creators', () => {
     assert.deepEqual(res.body.pagination, { page: 1, limit: 24, total: 1, totalPages: 1 });
   });
 
+  test('shows the uploaded photo but never the private registration details', async () => {
+    const id = await makeCreator();
+    await CreatorProfileModel.updateOne({ userId: id }, {
+      $set: {
+        photo: { key: `images/creator_photo/${id}/a.png`, name: 'me.png', contentType: 'image/png' },
+        gender: 'female', address: '12 Hill Road', district: 'Thane District', contactEmail: 'private@example.org',
+      },
+    });
+    const [list, one] = await Promise.all([api.get('/api/v1/discovery/creators').expect(200), api.get(`/api/v1/discovery/creators/${id}`).expect(200)]);
+    assert.match(list.body.data[0].instagram.profilePictureUrl, /creator_photo/);
+    assert.match(one.body.creator.instagram.profilePictureUrl, /creator_photo/);
+    for (const raw of [JSON.stringify(list.body), JSON.stringify(one.body)]) {
+      for (const secret of ['female', '12 Hill Road', 'Thane District', 'private@example.org']) assert.ok(!raw.includes(secret), `response leaks ${secret}`);
+    }
+  });
+
   test('manually verified creators show the checked follower count', async () => {
     await makeCreator({ method: 'manual', username: 'manual.maya', followers: 45_000 });
     const [card] = (await api.get('/api/v1/discovery/creators').expect(200)).body.data;
