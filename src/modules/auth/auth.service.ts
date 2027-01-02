@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import env from '../../config/env';
 import { AppError } from '../../utils/AppError';
+import { getOrCreateCreatorProfile } from '../creators/creatorProfile.model';
 import { UserModel, type UserDocument } from '../users/user.model';
 import {
   issueOtp,
@@ -160,12 +161,25 @@ export async function completeOtp(input: VerifyOtpInput): Promise<OtpResult> {
   return { kind: 'session', user };
 }
 
+/** Saves the details a creator registered with. */
+async function saveCreatorDetails(user: UserDocument, input: CompleteSignupInput): Promise<void> {
+  if (input.role !== 'creator') return;
+  const { gender, address, city, district, email } = input;
+  const profile = await getOrCreateCreatorProfile(user._id);
+  profile.set({ gender, address, city, district, ...(user.email ? {} : { contactEmail: email }) });
+  await profile.save();
+}
+
 /**
  * Creates the account for a verified phone/email with the chosen role and
  * details, and returns the now-active user.
  */
 export async function completeSignup(input: CompleteSignupInput): Promise<UserDocument> {
   const target = readSignupPass(input.signupToken);
+  if (input.role === 'creator' && target.channel === 'sms' && !input.email) {
+    const message = 'Enter your email address';
+    throw new AppError(400, 'VALIDATION_ERROR', message, [{ path: 'email', message }]);
+  }
   const now = new Date();
   const verified = target.channel === 'sms' ? { phoneVerifiedAt: now } : { emailVerifiedAt: now };
   const accountExists = () =>
@@ -181,11 +195,13 @@ export async function completeSignup(input: CompleteSignupInput): Promise<UserDo
     if (existing.status !== 'pending') throw accountExists();
     existing.set({ role: input.role, name: input.name, status: 'active', lastLoginAt: now, ...verified });
     await existing.save();
+    await saveCreatorDetails(existing, input);
     return existing;
   }
 
+  let user: UserDocument;
   try {
-    return await UserModel.create({
+    user = await UserModel.create({
       role: input.role,
       name: input.name,
       status: 'active',
@@ -197,6 +213,8 @@ export async function completeSignup(input: CompleteSignupInput): Promise<UserDo
     if ((error as { code?: number }).code === 11000) throw accountExists();
     throw error;
   }
+  await saveCreatorDetails(user, input);
+  return user;
 }
 
 // A valid bcrypt hash used to keep response timing equal for unknown emails.

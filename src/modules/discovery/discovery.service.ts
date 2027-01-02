@@ -6,6 +6,7 @@ import { InstagramMediaSnapshotModel } from '../instagram/instagramSnapshots.mod
 import { CreatorServiceModel } from '../services/creatorService.model';
 import { maskIdentity } from '../social/contactDetails';
 import { FollowModel } from '../social/social.models';
+import { imageUrl, type StoredImage } from '../uploads/imageUploads.service';
 import { creatorPriceRange, getPlatformSettings, listPriceFor } from '../settings/platformSettings';
 
 /**
@@ -159,6 +160,7 @@ export interface ListedRow {
   state?: string;
   languages?: string[];
   nicheIds?: Types.ObjectId[];
+  photo?: StoredImage;
   rating?: { average?: number; count?: number };
   user: { name: string; createdAt: Date };
   ig?: {
@@ -204,17 +206,23 @@ function nicheRefs(ids: Types.ObjectId[] | undefined, names: Names): NamedRef[] 
     .map((n) => ({ slug: n.slug, name: n.name }));
 }
 
+/** The creator's uploaded photo, or else their Instagram picture. */
+export function pictureOf(row: Pick<ListedRow, 'photo' | 'fromInstagram' | 'ig'>): string | undefined {
+  return imageUrl(row.photo) ?? (row.fromInstagram ? row.ig?.profilePictureUrl : undefined);
+}
+
 function publicInstagram(row: ListedRow): PublicInstagram {
   if (row.fromInstagram && row.ig) {
     return {
       source: 'instagram',
-      profilePictureUrl: row.ig.profilePictureUrl,
+      profilePictureUrl: pictureOf(row),
       followersCount: row.ig.followersCount,
       engagementRateBp: row.ig.engagementRateBp,
     };
   }
   return {
     source: 'manual',
+    profilePictureUrl: pictureOf(row),
     followersCount: row.followers ?? undefined,
   };
 }

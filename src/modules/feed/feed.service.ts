@@ -7,7 +7,7 @@ import { CampaignApplicationModel, CampaignModel } from '../campaigns/campaign.m
 import { campaignsForCreator } from '../campaigns/campaigns.service';
 import { NicheModel } from '../catalog/catalog.models';
 import { CreatorProfileModel } from '../creators/creatorProfile.model';
-import { catalogNames, listedCreatorsPipeline, rowHandles, toCard, type CreatorCard, type ListedRow } from '../discovery/discovery.service';
+import { catalogNames, listedCreatorsPipeline, pictureOf, rowHandles, toCard, type CreatorCard, type ListedRow } from '../discovery/discovery.service';
 import { InstagramMediaSnapshotModel } from '../instagram/instagramSnapshots.model';
 import { getPlatformSettings } from '../settings/platformSettings';
 import { maskIdentity } from '../social/contactDetails';
@@ -372,7 +372,7 @@ export async function getRail(viewer: Viewer) {
     const entry = (r: Row): RailEntry => ({
       id: String(r.userId),
       name: r.user.name,
-      imageUrl: r.fromInstagram ? r.ig?.profilePictureUrl : undefined,
+      imageUrl: pictureOf(r),
       detail: (r.nicheIds ?? []).map((id) => names.niches.get(String(id))).filter((n) => n?.active).map((n) => n!.name).slice(0, 2).join(' · ') || undefined,
     });
     return finish(mine.map((r) => ({ ...entry(r), at: r.latestAt ?? undefined })), others.map(entry));

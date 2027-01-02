@@ -82,6 +82,8 @@ export async function getPublicBrand(userId: string) {
 }
 
 export interface BrandProfileInput {
+  /** Left unchanged when not given */
+  name?: string;
   about?: string;
   website?: string;
   city?: string;
@@ -109,6 +111,7 @@ export async function saveBrandProfile(userId: string, input: BrandProfileInput,
     else unset[key] = 1;
   }
   await BrandProfileModel.updateOne({ userId }, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { upsert: true });
+  if (input.name) await UserModel.updateOne({ _id: userId }, { $set: { name: input.name } });
   if (input.logoUploadId !== undefined) await discardImage(before?.logo);
   await audit({ action: 'brand.profile_saved', actorId: userId, actorRole: 'buyer', targetType: 'user', targetId: userId }, req);
   return getOwnBrand(userId);

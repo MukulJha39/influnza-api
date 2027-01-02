@@ -314,6 +314,12 @@ describe('images', () => {
     const saved = (await api.put(`${V1}/brands/me`).set(bearer(brand.token)).send({ nicheIds, logoUploadId: logo.id, about: 'Rainwear for city life', website: 'https://acme.example' }).expect(200)).body;
     assert.ok(saved.brand.logoUrl);
     assert.equal(saved.complete, true);
+    const renamed = (await api.put(`${V1}/brands/me`).set(bearer(brand.token)).send({ nicheIds, name: ' Acme Rainwear ' }).expect(200)).body;
+    assert.equal(renamed.brand.name, 'Acme Rainwear');
+    assert.ok(renamed.brand.logoUrl);
+    assert.equal((await api.get(`${V1}/brands/${brand.userId}`).expect(200)).body.brand.name, 'Acme Rainwear');
+    assert.equal((await api.put(`${V1}/brands/me`).set(bearer(brand.token)).send({ nicheIds }).expect(200)).body.brand.name, 'Acme Rainwear');
+    await api.put(`${V1}/brands/me`).set(bearer(brand.token)).send({ nicheIds, name: 'Call 9876543210' }).expect(400);
     await api.put(`${V1}/brands/me`).set(bearer(brand.token)).send({ nicheIds, about: 'Call 9876543210' }).expect(400);
     await api.put(`${V1}/brands/me`).set(bearer(brand.token)).send({ nicheIds, website: 'javascript:alert(1)' }).expect(400);
     await api.post(`${V1}/uploads/images`).set(bearer(brand.token)).send({ purpose: 'brand_logo', fileName: 'a.mp4', contentType: 'video/mp4', sizeBytes: 10 }).expect(400);

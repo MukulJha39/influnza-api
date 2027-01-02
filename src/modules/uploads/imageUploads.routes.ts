@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, requireAudience, requireRole } from '../../middlewares/authenticate';
 import { uploadLimiter } from '../../middlewares/rateLimiters';
+import { forbidden } from '../../utils/AppError';
 import { parse } from '../../utils/validation';
 import { createImageUpload } from './imageUploads.service';
 import { IMAGE_PURPOSES } from './upload.model';
@@ -15,11 +16,12 @@ const uploadSchema = z
   })
   .strict();
 
-/** /api/v1/uploads/images: slots for a brand's logo and campaign covers. */
+/** /api/v1/uploads/images: slots for a brand's logo and campaign covers, and a creator's photo. */
 const router = Router();
 
-router.post('/images', uploadLimiter, authenticate, requireRole('buyer'), requireAudience('web'), async (req, res) => {
+router.post('/images', uploadLimiter, authenticate, requireRole('buyer', 'creator'), requireAudience('web'), async (req, res) => {
   const { purpose, ...file } = parse(uploadSchema, req.body);
+  if ((purpose === 'creator_photo') !== (req.auth!.role === 'creator')) throw forbidden();
   res.status(201).json(await createImageUpload(req.auth!.userId, purpose, file));
 });
 

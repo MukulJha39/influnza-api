@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate, requireAudience, requireRole } from '../../middlewares/authenticate';
 import { discoveryLimiter } from '../../middlewares/rateLimiters';
-import { parse } from '../../utils/validation';
+import { nameSchema, parse } from '../../utils/validation';
 import { BRAND_ABOUT_MAX_LENGTH, MAX_BRAND_NICHES } from './brandProfile.model';
 import { getOwnBrand, getPublicBrand, saveBrandProfile } from './brands.service';
 
@@ -11,6 +11,7 @@ const blankToUndefined = (v: string | undefined) => v || undefined;
 
 const profileSchema = z
   .object({
+    name: nameSchema.optional(),
     about: z.string().trim().max(BRAND_ABOUT_MAX_LENGTH, `Keep it under ${BRAND_ABOUT_MAX_LENGTH} characters`).optional().transform(blankToUndefined),
     website: z
       .string()

@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { NicheModel } from '../catalog/catalog.models';
 import { InstagramConnectionModel, type ConnectionStatus } from '../instagram/instagramConnection.model';
 import { CreatorServiceModel } from '../services/creatorService.model';
+import { imageUrl } from '../uploads/imageUploads.service';
 import { UserModel } from '../users/user.model';
 import {
   BIO_MIN_LENGTH,
@@ -10,7 +11,7 @@ import {
   type ReviewStatus,
 } from './creatorProfile.model';
 
-export type CompletionKey = 'bio' | 'niches' | 'location' | 'languages' | 'services' | 'instagram';
+export type CompletionKey = 'details' | 'bio' | 'niches' | 'location' | 'languages' | 'services' | 'instagram';
 
 export interface CompletionItem {
   key: CompletionKey;
@@ -31,11 +32,17 @@ export interface Visibility {
   reasons: string[];
 }
 
-type ProfileLike = Pick<CreatorProfileDocument, 'bio' | 'nicheIds' | 'city' | 'state' | 'languages' | 'verification' | 'review'>;
+type ProfileLike = Pick<CreatorProfileDocument, 'gender' | 'address' | 'district' | 'contactEmail' | 'photo' | 'bio' | 'nicheIds' | 'city' | 'state' | 'languages' | 'verification' | 'review'>;
 
-export function getCompletion(profile: ProfileLike, activeServiceCount: number): Completion {
+/** `accountEmail` is the verified sign-in email, when the creator has one. */
+export function getCompletion(profile: ProfileLike, activeServiceCount: number, accountEmail: string | null | undefined): Completion {
   const verification = profile.verification?.status;
   const items: CompletionItem[] = [
+    {
+      key: 'details',
+      label: 'Add your photo, email, gender, address and district',
+      done: Boolean(profile.photo?.key && (accountEmail || profile.contactEmail) && profile.gender && profile.address && profile.district),
+    },
     { key: 'bio', label: `Write a bio of at least ${BIO_MIN_LENGTH} characters`, done: (profile.bio?.trim().length ?? 0) >= BIO_MIN_LENGTH },
     { key: 'niches', label: 'Pick at least one niche', done: (profile.nicheIds?.length ?? 0) > 0 },
     { key: 'location', label: 'Add your city and state', done: Boolean(profile.city && profile.state) },
@@ -84,11 +91,16 @@ export function countActiveServices(creatorId: Types.ObjectId | string): Promise
   return CreatorServiceModel.countDocuments({ creatorId, status: 'active' });
 }
 
+/** The profile for its owner or an admin, with a signed link to the photo. */
+export function profileJson(profile: CreatorProfileDocument) {
+  return { ...(profile.toJSON() as Record<string, unknown>), photoUrl: imageUrl(profile.photo) };
+}
+
 /** The creator's own view: profile, niche names, completion checklist and visibility. */
 export async function buildCreatorProfileView(userId: Types.ObjectId | string) {
   const [profile, user, activeServices, connection] = await Promise.all([
     getOrCreateCreatorProfile(userId),
-    UserModel.findById(userId).select('status').lean(),
+    UserModel.findById(userId).select('status name email').lean(),
     countActiveServices(userId),
     InstagramConnectionModel.findOne({ userId }).select('status').lean(),
   ]);
@@ -96,10 +108,10 @@ export async function buildCreatorProfileView(userId: Types.ObjectId | string) {
     ? await NicheModel.find({ _id: { $in: profile.nicheIds } }).select('slug name').lean()
     : [];
   return {
-    profile: profile.toJSON(),
+    profile: { ...profileJson(profile), name: user?.name, email: user?.email ?? profile.contactEmail ?? undefined, emailVerified: Boolean(user?.email) },
     niches: niches.map((n) => ({ id: String(n._id), slug: n.slug, name: n.name })),
     activeServices,
-    completion: getCompletion(profile, activeServices),
+    completion: getCompletion(profile, activeServices, user?.email),
     visibility: getVisibility(profile, user?.status, activeServices, connection?.status),
   };
 }

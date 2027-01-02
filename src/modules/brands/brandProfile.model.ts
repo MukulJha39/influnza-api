@@ -1,18 +1,9 @@
 import { Schema, Types, model, type HydratedDocumentFromSchema } from 'mongoose';
+import { storedImageSchema } from '../uploads/storedImage.schema';
 
 /** A brand's public profile. Its niches decide which creators the brand's feed shows. */
 export const MAX_BRAND_NICHES = 5;
 export const BRAND_ABOUT_MAX_LENGTH = 600;
-
-/** A stored image: a brand logo or a campaign cover. The key is private; clients get signed links. */
-export const storedImageSchema = new Schema(
-  {
-    key: { type: String, required: true },
-    name: { type: String, required: true, maxlength: 200 },
-    contentType: { type: String, required: true },
-  },
-  { _id: false },
-);
 
 const brandProfileSchema = new Schema(
   {

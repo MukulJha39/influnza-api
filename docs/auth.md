@@ -37,6 +37,9 @@ Full request and response schemas are in `api-reference.md`.
    - no account → `{ signup: { signupToken, expiresInSeconds, channel, destination } }`, no session yet.
 3. New people choose **creator** or **brand** (`buyer`) and enter their details, then
    `POST /auth/complete-signup` `{ signupToken, role, name }` → `201 { user, accessToken }`.
+   Creators also send `gender`, `address`, `city`, `district` and, after verifying a phone number, `email`. That email is
+   kept as an unverified contact address (`creatorProfiles.contactEmail`), so it cannot be used to sign in.
+   The website then uploads the profile photo (`creator_photo`) with the new session.
 
 The sign-up pass is a 30-minute JWT signed with `OTP_SECRET` (`aud=signup`), so it can't be used as
 an access token or the reverse. No account is created until step 3, so abandoned sign-ups leave

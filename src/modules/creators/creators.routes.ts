@@ -8,6 +8,9 @@ import { audit } from '../audit/audit.service';
 import { INDIAN_STATES, LANGUAGES } from '../catalog/catalog.constants';
 import { NicheModel } from '../catalog/catalog.models';
 import { InstagramConnectionModel } from '../instagram/instagramConnection.model';
+import { claimImage, discardImage } from '../uploads/imageUploads.service';
+import { UserModel } from '../users/user.model';
+import { creatorDetailFields } from './creatorDetails';
 import { assertNoIdentity } from './creatorIdentity';
 import {
   BIO_MAX_LENGTH,
@@ -16,7 +19,7 @@ import {
   getOrCreateCreatorProfile,
   type ReviewStatus,
 } from './creatorProfile.model';
-import { buildCreatorProfileView, countActiveServices, getCompletion, normalizeCity } from './creatorProfile.service';
+import { buildCreatorProfileView, countActiveServices, getCompletion, profileJson } from './creatorProfile.service';
 
 const router = Router();
 const creatorOnly = [authenticate, requireRole('creator'), requireAudience('web')];
@@ -50,11 +53,9 @@ const profileUpdateSchema = z
       .array(objectIdSchema)
       .max(MAX_NICHES, `Pick up to ${MAX_NICHES} niches`)
       .transform((ids) => [...new Set(ids)]),
-    city: z
-      .string()
-      .trim()
-      .regex(/^[\p{L}][\p{L} .'-]{1,59}$/u, 'Enter a valid city name')
-      .transform(normalizeCity),
+    ...creatorDetailFields,
+    /** From POST /uploads/images; null removes the photo */
+    photoUploadId: z.string().nullable(),
     state: z.enum(INDIAN_STATES, { error: 'Pick a state or union territory' }),
     languages: z
       .array(z.enum(LANGUAGES, { error: 'Pick a language from the list' }))
@@ -72,7 +73,7 @@ router.get('/me', ...creatorOnly, async (req, res) => {
 
 /** Partial update of the profile fields. Approved profiles stay approved but are flagged for admins. */
 router.put('/me', ...creatorOnly, async (req, res) => {
-  const input = parse(profileUpdateSchema, req.body);
+  const { email, photoUploadId, ...input } = parse(profileUpdateSchema, req.body);
   const userId = req.auth!.userId;
 
   if (input.nicheIds?.length) {
@@ -85,17 +86,29 @@ router.put('/me', ...creatorOnly, async (req, res) => {
   }
 
   await assertNoIdentity(userId, { bio: input.bio });
+  if (email) {
+    const user = await UserModel.findById(userId).select('email').lean();
+    if (user?.email && user.email !== email) {
+      const message = 'This is the email you sign in with, so it cannot be changed here';
+      throw new AppError(400, 'VALIDATION_ERROR', message, [{ path: 'email', message }]);
+    }
+  }
 
   const profile = await getOrCreateCreatorProfile(userId);
   const now = new Date();
+  const oldPhoto = profile.photo?.key ? { key: profile.photo.key } : null;
+  const photo = photoUploadId ? await claimImage(userId, 'creator_photo', photoUploadId) : undefined;
   profile.set({
     ...input,
+    ...(email ? { contactEmail: email } : {}),
+    ...(photoUploadId !== undefined ? { photo } : {}),
     ...(input.bio !== undefined ? { bio: input.bio || undefined } : {}),
     ...(input.nicheIds ? { nicheIds: input.nicheIds.map((id) => new Types.ObjectId(id)) } : {}),
   });
   profile.set('review.lastEditedAt', now);
   if (profile.review?.status === 'approved') profile.set('review.changedSinceApproval', true);
   await profile.save();
+  if (photoUploadId !== undefined) await discardImage(oldPhoto);
 
   await audit(
     {
@@ -104,7 +117,7 @@ router.put('/me', ...creatorOnly, async (req, res) => {
       actorRole: 'creator',
       targetType: 'creator',
       targetId: userId,
-      metadata: { fields: Object.keys(input), reviewStatus: profile.review?.status },
+      metadata: { fields: Object.keys(req.body as object), reviewStatus: profile.review?.status },
     },
     req,
   );
@@ -124,7 +137,8 @@ router.post('/me/submit', ...creatorOnly, async (req, res) => {
   if (status === 'suspended') throw new AppError(403, 'PROFILE_SUSPENDED', 'Your profile is suspended; contact support');
   if (!SUBMITTABLE.has(status)) throw new AppError(409, 'INVALID_STATUS', 'Your profile cannot be submitted right now');
 
-  const completion = getCompletion(profile, await countActiveServices(userId));
+  const [services, user] = await Promise.all([countActiveServices(userId), UserModel.findById(userId).select('email').lean()]);
+  const completion = getCompletion(profile, services, user?.email);
   if (!completion.ready) {
     throw new AppError(
       400,
@@ -195,7 +209,7 @@ router.post('/me/manual-verification', ...creatorOnly, async (req, res) => {
     },
     req,
   );
-  res.status(201).json({ profile: profile.toJSON() });
+  res.status(201).json({ profile: profileJson(profile) });
 });
 
 export default router;

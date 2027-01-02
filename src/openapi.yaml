@@ -231,6 +231,11 @@ paths:
       description: |
         Creates the account for the phone or email verified in `/auth/verify-otp`, starts a session
         and sets the `inf_rt` refresh cookie. The sign-up pass lasts 30 minutes.
+
+        A creator must also send `gender`, `address`, `city` and `district`, and `email` when they verified a
+        phone number. Then upload the profile photo with the new session: POST /uploads/images
+        (`creator_photo`), PUT the file, and send `photoUploadId` in PUT /creators/me.
+        `email` is a contact address: it is not verified and cannot be used to sign in.
       requestBody:
         required: true
         content:
@@ -241,7 +246,12 @@ paths:
               properties:
                 signupToken: { type: string, description: '`signup.signupToken` from `/auth/verify-otp`' }
                 role: { type: string, enum: [creator, buyer], description: '`buyer` is a brand' }
-                name: { type: string, description: 'Name, or business name for a brand' }
+                name: { type: string, description: 'Full name, or business name for a brand' }
+                email: { type: string, format: email, description: 'Creators who verified a phone number' }
+                gender: { type: string, enum: [female, male, other, prefer_not_to_say], description: Creators }
+                address: { type: string, minLength: 5, maxLength: 300, description: 'Creators. Private' }
+                city: { type: string, maxLength: 60, description: Creators }
+                district: { type: string, maxLength: 60, description: 'Creators. Private' }
       responses:
         '201':
           description: Account created and signed in
@@ -522,6 +532,11 @@ paths:
                 city: { type: string, maxLength: 60 }
                 state: { type: string, description: 'One of `states` from GET /catalog' }
                 languages: { type: array, maxItems: 5, items: { type: string }, description: 'From `languages` in GET /catalog' }
+                gender: { type: string, enum: [female, male, other, prefer_not_to_say], description: Private }
+                address: { type: string, minLength: 5, maxLength: 300, description: Private }
+                district: { type: string, maxLength: 60, description: Private }
+                email: { type: string, format: email, description: 'Private contact email, for creators who sign in with a phone number' }
+                photoUploadId: { type: string, nullable: true, description: 'From POST /uploads/images (`creator_photo`); null removes the photo. Brands see it instead of the Instagram picture' }
       responses:
         '200': { $ref: '#/components/responses/CreatorProfileView' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -531,7 +546,7 @@ paths:
       tags: [Creators]
       summary: Submit the profile for admin review
       description: >-
-        Needs every checklist item: bio (50+ characters), a niche, city and state, a language,
+        Needs every checklist item: registration details (photo, email, gender, address and district), bio (50+ characters), a niche, city and state, a language,
         an active service and Instagram verification pending or approved.
         Allowed from draft, changes_requested and rejected.
       security: [{ bearerAuth: [] }]
@@ -2233,6 +2248,7 @@ paths:
               required: [nicheIds]
               additionalProperties: false
               properties:
+                name: { type: string, minLength: 2, maxLength: 80, description: Brand name; unchanged when left out }
                 about: { type: string, maxLength: 600, description: 'No phone numbers, emails or links' }
                 website: { type: string, description: https only }
                 city: { type: string, maxLength: 60 }
@@ -2255,9 +2271,9 @@ paths:
   /uploads/images:
     post:
       tags: [Brands]
-      summary: Start uploading a logo or campaign cover
+      summary: Start uploading a logo, campaign cover or creator photo
       security: [{ bearerAuth: [] }]
-      x-access: Buyer
+      x-access: Buyer or creator
       requestBody:
         required: true
         content:
@@ -2267,13 +2283,14 @@ paths:
               required: [purpose, fileName, contentType, sizeBytes]
               additionalProperties: false
               properties:
-                purpose: { type: string, enum: [brand_logo, campaign_cover] }
+                purpose: { type: string, enum: [brand_logo, campaign_cover, creator_photo], description: '`creator_photo` for creators, the others for brands' }
                 fileName: { type: string, maxLength: 300 }
                 contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
                 sizeBytes: { type: integer, minimum: 1 }
       responses:
         '201': { description: '`{ upload: { id }, target: { url, method, headers, expiresAt } }`: PUT the file to target.url' }
         '400': { description: 'UNSUPPORTED_FILE_TYPE or FILE_TOO_LARGE (8 MB)' }
+        '403': { description: The purpose is for the other role }
 
   /admin/comments:
     get:
@@ -2640,7 +2657,7 @@ components:
     Order:
       description: '`{ order: { id, number, status, late, service, brief, creator, buyer, pricePaise (fee included)/totalPaise/bookingPaise/balancePaise/paidPaise/balancePaidAt/lateCancelRefundPaise? (brand), pricePaise/feePaise/feeBps (admin) or earningsPaise/payoutStatus (creator), acceptBy, payBy, deliverBy, reviewBy, postBy, revisionsUsed, drafts: [{ id, url?, files: [{ index, name, contentType, sizeBytes }], note, decision, feedback }], livePostUrl, dispute?: { id, status, openedAt }, review?: { rating, at }, paymentId/balancePaymentId (brand, for receipts), cancellation?, refund? (brand: amount only; admin also retainedPaise), events, actions } }`. `actions` may include `open_dispute`, `dispute_message` (while a dispute is open, nothing else) and `review` (brand).'
     CreatorProfileView:
-      description: '`{ profile, niches, activeServices, completion: { items, percent, ready }, visibility: { public, reasons } }`'
+      description: '`{ profile (with name, email, emailVerified and photoUrl), niches, activeServices, completion: { items, percent, ready }, visibility: { public, reasons } }`'
     ValidationError:
       description: '`VALIDATION_ERROR` with per-field details'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
